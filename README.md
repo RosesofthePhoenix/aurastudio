@@ -90,10 +90,10 @@ Each session folder contains:
 - **> 1.7** → *Locked In* — “Attention high — viewer hooked.”
 
 ### Q (Resonance)
-- **< 0.01** → *Flat Feel* — “Emotional richness low — scene distant.”
-- **0.01–0.02** → *Flat Feel*
-- **0.02–0.1** → *Building Depth* — “Immersion rising — feels alive.”
-- **0.1–0.3** → *Resonant Lift* — “Immersion deepening — emotion blooming.”
+- **< 0.001** → *Flat Feel* — “Emotional richness low — scene distant.”
+- **0.001–0.009** → *Flat Feel* — “Emotional richness low — scene distant.”
+- **0.009–0.07** → *Building Depth* — “Immersion rising — feels alive.”
+- **0.07–0.3** → *Resonant Lift* — “Immersion deepening — emotion blooming.”
 - **> 0.3** → *Vivid Payoff* — “Deep resonance — emotionally charged.”
 
 ### HCE (Transcendence)
