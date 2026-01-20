@@ -49,11 +49,11 @@ def _interpret_x(value: Optional[float]) -> Tuple[str, str, str]:
 def _interpret_q(value: Optional[float]) -> Tuple[str, str, str]:
     if value is None:
         return "No data", "No resonance data yet.", "unknown"
-    if value < 0.01:
+    if value < 0.001:
         return "Flat Feel", "Emotional richness low — scene distant.", "low"
-    if value < 0.02:
+    if value < 0.009:
         return "Flat Feel", "Emotional richness low — scene distant.", "low"
-    if value < 0.1:
+    if value < 0.07:
         return "Building Depth", "Immersion rising — feels alive.", "mid"
     if value < 0.3:
         return "Resonant Lift", "Immersion deepening — emotion blooming.", "midhigh"

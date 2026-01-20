@@ -1,6 +1,7 @@
 import json
 import math
 import mimetypes
+import re
 import time
 from datetime import datetime
 from collections import deque
@@ -18,7 +19,7 @@ from resonance_director.engine import storage
 from resonance_director.ui.components.annotation_panel import render_annotation_panel
 from resonance_director.ui.components.timeline_plot import make_timeline_figure
 from resonance_director.utils.exports import generate_exports, load_state_rows, write_scene_locked_aggregate
-from resonance_director.utils.video_thumbs import generate_thumbnail
+from resonance_director.utils.video_thumbs import generate_thumbnail, generate_clip
 
 
 _DEBUG_REVIEW_ONCE = {"done": False}
@@ -26,6 +27,13 @@ _THUMB_QUEUE = deque()
 _THUMB_QUEUE_LOCK = threading.Lock()
 _THUMB_WORKER_ACTIVE = {"running": False}
 _THUMB_QUEUE_KEYS = set()
+_PREVIEW_PRE_SEC = 12.0
+_PREVIEW_POST_SEC = 12.0
+_PREVIEW_CLIP_WIDTH = 480
+_CLIP_QUEUE = deque()
+_CLIP_QUEUE_LOCK = threading.Lock()
+_CLIP_WORKER_ACTIVE = {"running": False}
+_CLIP_QUEUE_KEYS = set()
 
 
 def _safe_float(value: object) -> Optional[float]:
@@ -67,6 +75,49 @@ def _format_session_label(session: Dict[str, object]) -> str:
     if session_number:
         return f"{video_name} — {date_label} — session {session_number}"
     return f"{video_name} — {date_label}"
+
+
+def _clip_slug(video_path: Optional[Path]) -> str:
+    if not video_path:
+        return "preview"
+    stem = Path(str(video_path)).stem
+    slug = re.sub(r"[^a-zA-Z0-9]+", "_", stem.strip().lower()).strip("_")
+    return slug or "preview"
+
+
+def _find_local_video(video_ref: Optional[str]) -> Optional[Path]:
+    if not video_ref:
+        return None
+    name = Path(str(video_ref)).name
+    candidate = config.RESONANCE_VIDEO_DIR / name
+    if candidate.exists():
+        return candidate
+    name_lower = name.lower()
+    try:
+        for entry in config.RESONANCE_VIDEO_DIR.iterdir():
+            if entry.is_file() and entry.name.lower() == name_lower:
+                return entry
+    except Exception:
+        return None
+    return None
+
+
+def _repair_session_paths(session_id: Optional[str], session: Dict[str, object]) -> Dict[str, object]:
+    if not session_id or not session:
+        return session or {}
+    session_dir_val = session.get("session_dir")
+    if session_dir_val:
+        local_candidate = config.RESONANCE_SESSIONS_RUNS_DIR / Path(str(session_dir_val)).name
+        if local_candidate.exists() and str(local_candidate) != str(session_dir_val):
+            storage.update_session_dir(session_id, str(local_candidate))
+            session["session_dir"] = str(local_candidate)
+    video_path_val = session.get("video_path")
+    video_hint = session.get("video_name") or (Path(str(video_path_val)).name if video_path_val else None)
+    local_video = _find_local_video(video_hint)
+    if local_video and (not video_path_val or not Path(str(video_path_val)).exists() or str(local_video) != str(video_path_val)):
+        storage.upsert_session_video(session_id, str(local_video))
+        session["video_path"] = str(local_video)
+    return session
 
 
 def _session_query(session_id: Optional[str]) -> str:
@@ -114,12 +165,54 @@ def _thumb_worker() -> None:
             continue
 
 
+def _enqueue_preview_clip(
+    video_path: Optional[Path],
+    out_path: Path,
+    peak_time: float,
+    pre_sec: float = _PREVIEW_PRE_SEC,
+    post_sec: float = _PREVIEW_POST_SEC,
+    width: int = _PREVIEW_CLIP_WIDTH,
+) -> None:
+    if not video_path or not video_path.exists():
+        return
+    if out_path.exists():
+        return
+    start = max(0.0, float(peak_time) - float(pre_sec))
+    duration = max(0.1, float(pre_sec) + float(post_sec))
+    key = (str(out_path), float(start), float(duration), int(width))
+    with _CLIP_QUEUE_LOCK:
+        if key in _CLIP_QUEUE_KEYS:
+            return
+        _CLIP_QUEUE.append((video_path, out_path, start, duration, int(width), key))
+        _CLIP_QUEUE_KEYS.add(key)
+        if not _CLIP_WORKER_ACTIVE["running"]:
+            _CLIP_WORKER_ACTIVE["running"] = True
+            threading.Thread(target=_clip_worker, daemon=True).start()
+
+
+def _clip_worker() -> None:
+    while True:
+        with _CLIP_QUEUE_LOCK:
+            if not _CLIP_QUEUE:
+                _CLIP_WORKER_ACTIVE["running"] = False
+                return
+            video_path, out_path, start, duration, width, key = _CLIP_QUEUE.popleft()
+            _CLIP_QUEUE_KEYS.discard(key)
+        if out_path.exists():
+            continue
+        try:
+            generate_clip(video_path, out_path, start, duration, width=width)
+        except Exception:
+            continue
+
+
 def _apply_session_config(session_id: Optional[str]) -> Dict[str, object]:
     if not session_id:
         return {}
     session = storage.get_session(session_id)
     if not session:
         return {}
+    session = _repair_session_paths(session_id, session)
     session_dir = session.get("session_dir")
     if session_dir:
         try:
@@ -150,11 +243,11 @@ def _interpret_x(value: Optional[float]) -> Tuple[str, str, str]:
 def _interpret_q(value: Optional[float]) -> Tuple[str, str, str]:
     if value is None:
         return "No data", "No resonance data yet.", "unknown"
-    if value < 0.01:
+    if value < 0.001:
         return "Flat Feel", "Emotional richness low — scene distant.", "low"
-    if value < 0.02:
+    if value < 0.009:
         return "Flat Feel", "Emotional richness low — scene distant.", "low"
-    if value < 0.1:
+    if value < 0.07:
         return "Building Depth", "Immersion rising — feels alive.", "mid"
     if value < 0.3:
         return "Resonant Lift", "Immersion deepening — emotion blooming.", "midhigh"
@@ -600,6 +693,34 @@ def _build_peak_cards(
     return cards
 
 
+def _build_preview_shell(
+    thumb_node,
+    clip_src: str,
+    shell_class: str,
+    preview_key: Optional[str] = None,
+) -> html.Div:
+    children = [thumb_node]
+    if clip_src:
+        children.append(
+            html.Video(
+                className="preview-thumb-video",
+                muted=True,
+                loop=True,
+                preload="none",
+                **{"data-preview-src": clip_src},
+            )
+        )
+    shell_kwargs = {"data-preview-shell": "1"}
+    if preview_key:
+        shell_kwargs["key"] = preview_key
+        shell_kwargs["data-preview-key"] = preview_key
+    return html.Div(
+        children,
+        className=f"preview-thumb-shell {shell_class}",
+        **shell_kwargs,
+    )
+
+
 def _build_review_peak_cards(
     rows: List[Dict[str, object]],
     metric_key: str,
@@ -620,11 +741,14 @@ def _build_review_peak_cards(
         return [html.Div("No peaks yet.", className="summary-peak-empty")]
     asset_root = asset_root or config.RESONANCE_SESSIONS_CURRENT_DIR
     video_path = video_path or _resolve_video_path()
+    clip_slug = _clip_slug(video_path)
     asset_dir = asset_root / "review_assets"
     thumb_dir = asset_dir / "thumbs"
     graph_dir = asset_dir / "graphs"
+    clip_dir = asset_dir / "clips"
     thumb_dir.mkdir(parents=True, exist_ok=True)
     graph_dir.mkdir(parents=True, exist_ok=True)
+    clip_dir.mkdir(parents=True, exist_ok=True)
     xs_vals = [_safe_float(r.get("video_time")) for r in rows]
     ys_vals = [_safe_float(r.get(metric_key)) for r in rows]
     clean = [(x, y) for x, y in zip(xs_vals, ys_vals) if x is not None and y is not None]
@@ -638,15 +762,34 @@ def _build_review_peak_cards(
         label, detail, level = interpreter(peak_value)
         bucket = int(round(float(peak_time)))
         thumb_path = thumb_dir / f"review_{metric_label.lower()}_t{bucket:06d}_thumb.png"
+        clip_path = clip_dir / f"preview_{clip_slug}_t{bucket:06d}_a1.mp4"
 
         if generate_thumbs:
             _enqueue_thumbnail(video_path, thumb_path, peak_time, width=260)
+            _enqueue_preview_clip(video_path, clip_path, peak_time)
 
         query = _cache_query(session_id, cache_tag)
         thumb_src = (
             f"/resonance/export/review_assets/thumbs/{thumb_path.name}{query}"
             if thumb_path.exists()
             else ""
+        )
+        clip_src = (
+            f"/resonance/export/review_assets/clips/{clip_path.name}{query}"
+            if video_path and video_path.exists()
+            else ""
+        )
+        thumb_node = (
+            html.Img(src=thumb_src, className="summary-peak-thumb preview-thumb-image")
+            if thumb_src
+            else html.Div(className="summary-peak-thumb preview-thumb-placeholder")
+        )
+        preview_key = f"{session_id or 'session'}-{metric_label.lower()}-{bucket}"
+        preview_shell = _build_preview_shell(
+            thumb_node,
+            clip_src,
+            "summary-peak-thumb-shell",
+            preview_key=preview_key,
         )
         if generate_graphs:
             graph_fig = _build_summary_timeline_figure(
@@ -672,7 +815,7 @@ def _build_review_peak_cards(
                 [
                     html.Div(
                         [
-                            html.Img(src=thumb_src, className="summary-peak-thumb"),
+                            preview_shell,
                             graph_node,
                             html.Div(
                                 [
@@ -714,9 +857,12 @@ def _build_side_peak_cards(
         return html.Div("No peaks yet.", className="summary-peak-empty")
 
     asset_root = asset_root or config.RESONANCE_SESSIONS_CURRENT_DIR
+    clip_slug = _clip_slug(video_path)
     asset_dir = asset_root / "review_assets"
     thumb_dir = asset_dir / "thumbs"
+    clip_dir = asset_dir / "clips"
     thumb_dir.mkdir(parents=True, exist_ok=True)
+    clip_dir.mkdir(parents=True, exist_ok=True)
 
     xs_vals = [_safe_float(r.get("video_time")) for r in rows]
     ys_vals = [_safe_float(r.get(metric_key)) for r in rows]
@@ -732,7 +878,9 @@ def _build_side_peak_cards(
 
         bucket = int(round(float(peak_time)))
         thumb_path = thumb_dir / f"side_{metric_label.lower()}_t{bucket:06d}_thumb.png"
+        clip_path = clip_dir / f"preview_{clip_slug}_t{bucket:06d}_a1.mp4"
         _enqueue_thumbnail(video_path, thumb_path, peak_time, width=180)
+        _enqueue_preview_clip(video_path, clip_path, peak_time)
 
         query = _cache_query(session_id, cache_tag)
         thumb_src = (
@@ -740,10 +888,22 @@ def _build_side_peak_cards(
             if thumb_path.exists()
             else ""
         )
+        clip_src = (
+            f"/resonance/export/review_assets/clips/{clip_path.name}{query}"
+            if video_path and video_path.exists()
+            else ""
+        )
         thumb_node = (
-            html.Img(src=thumb_src, className="side-peak-thumb")
+            html.Img(src=thumb_src, className="side-peak-thumb preview-thumb-image")
             if thumb_src
-            else html.Div(className="side-peak-thumb placeholder")
+            else html.Div(className="side-peak-thumb preview-thumb-placeholder")
+        )
+        preview_key = f"{session_id or 'session'}-{metric_label.lower()}-{bucket}"
+        preview_shell = _build_preview_shell(
+            thumb_node,
+            clip_src,
+            "side-peak-thumb-shell",
+            preview_key=preview_key,
         )
 
         graph_fig = _build_summary_timeline_figure(
@@ -767,7 +927,7 @@ def _build_side_peak_cards(
                 [
                     html.Div(
                         [
-                            thumb_node,
+                            preview_shell,
                             graph_node,
                             html.Div(
                                 [
@@ -884,6 +1044,8 @@ layout = dbc.Container(
     [
         dcc.Interval(id="rd-review-interval", interval=2000, n_intervals=0),
         dcc.Store(id="rd-review-playback-store", storage_type="session"),
+        dcc.Store(id="rd-preview-audio-store", storage_type="session", data={"enabled": False}),
+        html.Div(id="rd-preview-audio-flag", style={"display": "none"}, **{"data-enabled": "0"}),
         html.Div(id="rd-review-scrub-ack", style={"display": "none"}),
         dbc.Row(
             [
@@ -905,6 +1067,22 @@ layout = dbc.Container(
                                     clearable=False,
                                 ),
                                 html.Div(id="rd-session-select-status", className="session-status-text"),
+                                html.Div(
+                                    [
+                                        html.Div("Preview Audio", className="preview-audio-label"),
+                                        html.Button(
+                                            "Enable Preview Audio",
+                                            id="rd-preview-audio-toggle",
+                                            className="ghost-btn preview-audio-btn",
+                                            n_clicks=0,
+                                        ),
+                                        html.Div(
+                                            "Click once to allow audio on hover.",
+                                            className="preview-audio-hint",
+                                        ),
+                                    ],
+                                    className="preview-audio-control",
+                                ),
                                 html.Div(
                                     [
                                         html.Div("Minimum Peak Spacing", className="peak-spacing-label"),
@@ -1132,6 +1310,30 @@ def update_session_status(session_id, pathname):
     session = storage.get_session(session_id)
     label = _format_session_label(session) if session else "Session not found."
     return f"Viewing: {label}"
+
+
+@callback(
+    Output("rd-preview-audio-store", "data"),
+    Input("rd-preview-audio-toggle", "n_clicks"),
+    State("rd-preview-audio-store", "data"),
+    prevent_initial_call=True,
+)
+def toggle_preview_audio(_n, store):
+    enabled = bool((store or {}).get("enabled"))
+    return {"enabled": not enabled}
+
+
+@callback(
+    Output("rd-preview-audio-toggle", "children"),
+    Output("rd-preview-audio-toggle", "className"),
+    Output("rd-preview-audio-flag", "data-enabled"),
+    Input("rd-preview-audio-store", "data"),
+)
+def update_preview_audio_ui(store):
+    enabled = bool((store or {}).get("enabled"))
+    label = "Preview Audio: On" if enabled else "Enable Preview Audio"
+    class_name = "ghost-btn preview-audio-btn is-active" if enabled else "ghost-btn preview-audio-btn"
+    return label, class_name, "1" if enabled else "0"
 
 
 @callback(

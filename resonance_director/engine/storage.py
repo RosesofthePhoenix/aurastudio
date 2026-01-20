@@ -214,6 +214,14 @@ def upsert_session_video(session_id: Optional[str], video_path: Optional[str]) -
         conn.commit()
 
 
+def update_session_dir(session_id: Optional[str], session_dir: Optional[str]) -> None:
+    if not session_id:
+        return
+    with _connect() as conn:
+        conn.execute("UPDATE sessions SET session_dir=? WHERE session_id=?", (session_dir, session_id))
+        conn.commit()
+
+
 def export_session_summary(session_id: Optional[str]) -> Dict[str, object]:
     if not session_id:
         return {}
@@ -253,6 +261,7 @@ __all__ = [
     "insert_annotation",
     "insert_peak",
     "upsert_session_video",
+    "update_session_dir",
     "export_session_summary",
     "list_sessions",
     "get_session",

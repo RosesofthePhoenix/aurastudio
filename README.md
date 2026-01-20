@@ -8,6 +8,10 @@ Resonance Director is a cinematic analysis app for directors to measure **audien
 
 The app supports **live playback analysis** and **deep post‑session review** with scene‑locked timelines, peak detection, annotations, and exports.
 
+## Version
+
+**V1.1** — Hover video previews on peak thumbnails, optional preview audio toggle, and improved session/video path recovery for legacy sessions.
+
 ## Quick Start
 
 ```bash
@@ -24,9 +28,10 @@ Open: `http://localhost:8061`
 
 - Live playback with stacked **X/Q/HCE** graphs + cinematic badges
 - Scene‑locked timeline (video‑time aligned)
-- Review mode with summary stats + peak cards + hover thumbnails
+- Review mode with summary stats + peak cards + hover video previews (15–30s)
 - Minimum peak spacing control (5/10/15/30/60s)
 - Annotations anchored to video time
+- Preview audio toggle (click once to enable due to browser autoplay rules)
 - Export track (CSV/PNG/peaks/scene_locked)
 - PDF export of Review snapshots
 
@@ -106,13 +111,15 @@ Each session folder contains:
 ## Dependencies
 
 - Python 3.x
-- `ffmpeg` (required for thumbnails)
+- `ffmpeg` (required for thumbnails + preview clips)
 - LSL + Muse headset (optional, for live data)
 
 ## Troubleshooting
 
 - **No video listed:** place MP4s in `resonance_videos/`
 - **Thumbnails blank:** ensure `ffmpeg` is installed and on PATH
+- **Preview clips silent:** click “Enable Preview Audio” once (browser autoplay policy)
+- **Preview clips missing/wrong:** first hover may take a moment; delete `review_assets/clips/` to regenerate
 - **PDF export fails:** confirm html2canvas/jspdf CDN access
 - **Live data missing:** check LSL stream is active
 
