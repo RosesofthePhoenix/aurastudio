@@ -49,6 +49,7 @@ def init_db() -> None:
                 x REAL,
                 q REAL,
                 hce REAL,
+                flow REAL,
                 valid INTEGER
             )
             """
@@ -83,6 +84,7 @@ def init_db() -> None:
         conn.execute("CREATE INDEX IF NOT EXISTS idx_state_session ON state_summaries(session_id)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_peak_session ON peaks(session_id)")
         _ensure_session_columns(conn)
+        _ensure_state_summary_columns(conn)
         conn.commit()
 
 
@@ -96,6 +98,17 @@ def _ensure_session_columns(conn: sqlite3.Connection) -> None:
     for name, col_type in columns.items():
         try:
             conn.execute(f"ALTER TABLE sessions ADD COLUMN {name} {col_type}")
+        except sqlite3.OperationalError:
+            continue
+
+
+def _ensure_state_summary_columns(conn: sqlite3.Connection) -> None:
+    columns = {
+        "flow": "REAL",
+    }
+    for name, col_type in columns.items():
+        try:
+            conn.execute(f"ALTER TABLE state_summaries ADD COLUMN {name} {col_type}")
         except sqlite3.OperationalError:
             continue
 
@@ -153,15 +166,16 @@ def insert_state_summary(
     x: Optional[float],
     q: Optional[float],
     hce: Optional[float],
+    flow: Optional[float],
     valid: bool,
 ) -> None:
     with _connect() as conn:
         conn.execute(
             """
-            INSERT INTO state_summaries (session_id, ts, rel_sec, x, q, hce, valid)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO state_summaries (session_id, ts, rel_sec, x, q, hce, flow, valid)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (session_id, ts, rel_sec, x, q, hce, 1 if valid else 0),
+            (session_id, ts, rel_sec, x, q, hce, flow, 1 if valid else 0),
         )
         conn.commit()
 

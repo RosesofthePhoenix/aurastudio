@@ -34,6 +34,11 @@ EPS = 1e-12
 EMA_ALPHA_X = 0.18
 HCE_DENOM_FLOOR = 1e-6
 HCE_SCALE = 10000.0  # Super-linear scaled HCE for enhanced transcendent sensitivity (2026-01-01)
+A_CYCLE_SCALE = 9.0
+A_SMOOTH_WINDOW_SEC = 120.0
+A_SMOOTH_WINDOW_N = max(5, int(round(A_SMOOTH_WINDOW_SEC / STEP_SEC)))
+EMA_DECAY_CRE = 0.94
+EMA_ALPHA_CRE = 0.06
 
 # Baseline fallbacks (used if no external baseline is loaded)
 F_BASE = np.linspace(1, 45, 45, dtype=float)
@@ -165,6 +170,8 @@ class CortexState:
     t0: float
     n_total_samples: int
     last_compute_samples: int
+    a_buffer: Deque[float]
+    cre_ema: Optional[float]
     history: Dict[str, List[float]]
     stream_meta: Dict[str, object]
     ema: Dict[str, Optional[float]]
@@ -215,12 +222,16 @@ def init_cortex_state(fs: float = FS_TARGET, baseline_path: Optional[str] = None
         t0=time.time(),
         n_total_samples=0,
         last_compute_samples=0,
+        a_buffer=deque(maxlen=A_SMOOTH_WINDOW_N),
+        cre_ema=None,
         history={
             "t": [],
             "X_raw": [],
             "X_ema": [],
             "HCE": [],
             "HCE_raw": [],
+            "Flow": [],
+            "Flow_raw": [],
             "Q_abs_raw": [],
             "Q_vibe_raw": [],
             "Q_vibe_focus_raw": [],
@@ -357,12 +368,44 @@ def compute_step_if_ready(cortex_state: Dict[str, object], now_s: Optional[float
     state.history["HCE"].append(hce)
     state.history["HCE_raw"].append(hce_raw)
 
+    # Resonance Flow (CRE plateau) — sustained immersion
+    theta_n = float(metrics.get("theta_n", 0.0))
+    alpha_n = float(metrics.get("alpha_n", 0.0))
+    sac_raw = float(np.clip(1.0 - theta_n / (theta_n + alpha_n + EPS), 0.0, 1.0))
+    alpha_dom = alpha_n / max(alpha_n + theta_n + 0.01, 0.1)
+    a_norm = float(np.clip(alpha_dom * sac_raw, 0.0, 1.0))
+    a_cycle = A_CYCLE_SCALE * a_norm
+    cre_boost_raw = float(np.i0(a_cycle))
+    flow_raw = float(hce * cre_boost_raw)
+
+    state.a_buffer.append(a_cycle)
+    a_smoothed = float(np.mean(state.a_buffer)) if state.a_buffer else a_cycle
+    cre_boost = float(np.i0(a_smoothed * 1.5))
+    cre_boost = float(cre_boost ** 0.75)
+    flow_smooth = float(hce * cre_boost)
+    prev_cre = state.cre_ema
+    if prev_cre is None or not np.isfinite(prev_cre):
+        cre_ema = flow_smooth
+    else:
+        cre_ema = (EMA_DECAY_CRE * prev_cre) + (EMA_ALPHA_CRE * flow_smooth)
+    state.cre_ema = cre_ema
+    flow_val = cre_ema if (cre_ema is not None and np.isfinite(cre_ema)) else flow_smooth
+    if not np.isfinite(flow_val):
+        flow_val = 0.0
+    if not np.isfinite(flow_raw):
+        flow_raw = 0.0
+
+    state.history["Flow"].append(flow_val)
+    state.history["Flow_raw"].append(flow_raw)
+
     snapshot = {
         "ts_unix": ts_unix,
         "t_session": t_session,
         "X": X_val,
         "X_raw": X_raw,
         "X_ema": X_ema,
+        "Flow": flow_val,
+        "Flow_raw": flow_raw,
         "HCE": hce,
         "HCE_raw": hce_raw,
         "Q_vibe_focus": q_vf,
@@ -399,6 +442,7 @@ def compute_step_if_ready(cortex_state: Dict[str, object], now_s: Optional[float
             "X_raw": X_raw,
             "X_ema": X_ema if (X_ema is not None and np.isfinite(X_ema)) else X_raw,
             "HCE_raw": hce_raw,
+            "Flow_raw": flow_raw,
         },
         "meta": {
             "fs": fs,
@@ -440,6 +484,7 @@ def build_state_packet(
         "Q_vibe_focus": snapshot.get("Q_vibe_focus"),
         "Q_vibe_focus_E": snapshot.get("Q_vibe_focus_E", snapshot.get("Q_vibe_focus")),
         "HCE": snapshot.get("HCE"),
+        "Flow": snapshot.get("Flow"),
         "reliability": snapshot.get("reliability", {}),
         "raw": snapshot.get("raw", {}),
         "meta": snapshot.get("meta", {}),
@@ -455,6 +500,7 @@ def build_state_packet(
             "X_raw": snapshot.get("X_raw"),
             "X_ema": snapshot.get("X_ema"),
             "HCE_raw": snapshot.get("HCE_raw", (snapshot.get("raw") or {}).get("HCE_raw")),
+            "Flow_raw": snapshot.get("Flow_raw", (snapshot.get("raw") or {}).get("Flow_raw")),
         }
     )
     return packet

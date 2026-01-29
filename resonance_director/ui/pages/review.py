@@ -43,10 +43,10 @@ def _safe_float(value: object) -> Optional[float]:
         return None
 
 
-def _format_value(value: Optional[float], digits: int = 3) -> str:
+def _format_value(value: Optional[float], digits: int = 3, scale: float = 1.0) -> str:
     if value is None:
         return "—"
-    return f"{value:.{digits}f}"
+    return f"{value * scale:.{digits}f}"
 
 
 def _format_time(seconds: Optional[float]) -> str:
@@ -75,6 +75,16 @@ def _format_session_label(session: Dict[str, object]) -> str:
     if session_number:
         return f"{video_name} — {date_label} — session {session_number}"
     return f"{video_name} — {date_label}"
+
+
+def _preview_stat(label: str, value: str) -> html.Div:
+    return html.Div(
+        [
+            html.Div(label, className="session-preview-label"),
+            html.Div(value, className="session-preview-value"),
+        ],
+        className="session-preview-stat",
+    )
 
 
 def _clip_slug(video_path: Optional[Path]) -> str:
@@ -268,6 +278,18 @@ def _interpret_hce(value: Optional[float]) -> Tuple[str, str, str]:
     return "Peak Portal", "Transcendent — signature chills resonance.", "peak"
 
 
+def _interpret_flow(value: Optional[float]) -> Tuple[str, str, str]:
+    if value is None:
+        return "No data", "No flow data yet.", "unknown"
+    if value < 2:
+        return "Low Flow", "Immersion not holding yet.", "low"
+    if value < 4:
+        return "Building Flow", "Resonance rising, not locked.", "mid"
+    if value < 7:
+        return "Resonance Lock", "Sustained immersion and lock-in.", "high"
+    return "Flow Peak", "Exceptional sustained resonance.", "peak"
+
+
 def _scene_locked_path(session_dir: Optional[Path]) -> Path:
     if session_dir:
         return Path(session_dir) / "scene_locked.json"
@@ -385,6 +407,44 @@ def _overall_valid_pct(rows: List[Dict[str, object]]) -> Optional[float]:
     return (valid_total / count) * 100.0 if count else None
 
 
+def _flow_segments(
+    rows: List[Dict[str, object]],
+    threshold: float = 4.0,
+    min_sec: float = 10.0,
+) -> List[Tuple[float, float]]:
+    segments: List[Tuple[float, float]] = []
+    if not rows:
+        return segments
+    in_seg = False
+    start = None
+    last_t = None
+    for row in rows:
+        t_val = _safe_float(row.get("video_time"))
+        f_val = _safe_float(row.get("flow_mean"))
+        if t_val is None or f_val is None:
+            if in_seg and start is not None and last_t is not None:
+                if last_t - start >= min_sec:
+                    segments.append((start, last_t))
+            in_seg = False
+            start = None
+            continue
+        if f_val >= threshold:
+            if not in_seg:
+                in_seg = True
+                start = t_val
+        else:
+            if in_seg:
+                if start is not None and t_val - start >= min_sec:
+                    segments.append((start, t_val))
+            in_seg = False
+            start = None
+        last_t = t_val
+    if in_seg and start is not None and last_t is not None:
+        if last_t - start >= min_sec:
+            segments.append((start, last_t))
+    return segments
+
+
 def _top_peaks(rows: List[Dict[str, object]], key: str, limit: int = 5) -> List[Dict[str, object]]:
     def score(row: Dict[str, object]) -> float:
         return _safe_float(row.get(key)) or float("-inf")
@@ -446,6 +506,7 @@ def _write_peak_graph(
     window_s: float = 6.0,
     width: int = 340,
     height: int = 170,
+    value_scale: float = 1.0,
 ) -> None:
     if out_path.exists():
         return
@@ -464,12 +525,14 @@ def _write_peak_graph(
         return
     xs = [x for x, _ in clean]
     ys = [y for _, y in clean]
+    graph_ys = [y * value_scale for y in ys] if value_scale != 1.0 else ys
+    marker_val = peak_value * value_scale if value_scale != 1.0 else peak_value
     fig = go.Figure()
-    fig.add_trace(go.Scatter(x=xs, y=ys, mode="lines", line=dict(color=color, width=2)))
+    fig.add_trace(go.Scatter(x=xs, y=graph_ys, mode="lines", line=dict(color=color, width=2)))
     fig.add_trace(
         go.Scatter(
             x=[peak_time],
-            y=[peak_value],
+            y=[marker_val],
             mode="markers",
             marker=dict(color=color, size=6, line=dict(width=1, color="#ffffff")),
         )
@@ -501,6 +564,7 @@ def _build_peak_graph_figure(
     window_s: float = 6.0,
     width: int = 240,
     height: int = 136,
+    value_scale: float = 1.0,
 ) -> go.Figure:
     window_rows = [
         r
@@ -515,12 +579,14 @@ def _build_peak_graph_figure(
         return _empty_metric_figure("No data")
     xs = [x for x, _ in clean]
     ys = [y for _, y in clean]
+    graph_ys = [y * value_scale for y in ys] if value_scale != 1.0 else ys
+    marker_val = peak_value * value_scale if value_scale != 1.0 else peak_value
     fig = go.Figure()
-    fig.add_trace(go.Scatter(x=xs, y=ys, mode="lines", line=dict(color=color, width=2)))
+    fig.add_trace(go.Scatter(x=xs, y=graph_ys, mode="lines", line=dict(color=color, width=2)))
     fig.add_trace(
         go.Scatter(
             x=[peak_time],
-            y=[peak_value],
+            y=[marker_val],
             mode="markers",
             marker=dict(color=color, size=6, line=dict(width=1, color="#ffffff")),
         )
@@ -598,6 +664,7 @@ def _build_peak_cards(
     generate_thumbs: bool = True,
     generate_graphs: bool = True,
     session_id: Optional[str] = None,
+    value_scale: float = 1.0,
 ) -> List[html.Div]:
     peaks = peaks or _top_peaks(rows, metric_key, limit=5)
     if not peaks:
@@ -623,7 +690,7 @@ def _build_peak_cards(
             except Exception:
                 pass
         if generate_graphs:
-            _write_peak_graph(graph_path, rows, metric_key, color, peak_time, peak_value)
+            _write_peak_graph(graph_path, rows, metric_key, color, peak_time, peak_value, value_scale=value_scale)
 
         query = _session_query(session_id)
         thumb_src = (
@@ -653,6 +720,7 @@ def _build_peak_cards(
                 window_s=6.0,
                 width=300,
                 height=graph_height,
+                value_scale=value_scale,
             )
             graph_node = dcc.Graph(
                 figure=graph_fig,
@@ -682,7 +750,7 @@ def _build_peak_cards(
                         className="pdf-peak-body",
                     ),
                     html.Div(
-                        f"{_format_time(peak_time)} · {metric_label}={_format_value(peak_value)}",
+                        f"{_format_time(peak_time)} · {metric_label}={_format_value(peak_value, scale=value_scale)}",
                         className="pdf-peak-meta",
                     ),
                     html.Div(f"{label} — {detail}", className="pdf-peak-detail"),
@@ -735,6 +803,7 @@ def _build_review_peak_cards(
     session_id: Optional[str] = None,
     min_gap: Optional[float] = None,
     cache_tag: Optional[str] = None,
+    value_scale: float = 1.0,
 ) -> List[html.Div]:
     peaks = _top_peaks_spaced(rows, metric_key, limit=5, min_gap=min_gap)
     if not peaks:
@@ -754,6 +823,7 @@ def _build_review_peak_cards(
     clean = [(x, y) for x, y in zip(xs_vals, ys_vals) if x is not None and y is not None]
     xs = [x for x, _ in clean]
     ys = [y for _, y in clean]
+    graph_ys = [y * value_scale for y in ys] if value_scale != 1.0 else ys
 
     cards: List[html.Div] = []
     for idx, peak in enumerate(peaks):
@@ -792,12 +862,13 @@ def _build_review_peak_cards(
             preview_key=preview_key,
         )
         if generate_graphs:
+            peak_scaled = peak_value * value_scale if value_scale != 1.0 else peak_value
             graph_fig = _build_summary_timeline_figure(
                 xs,
-                ys,
+                graph_ys,
                 color,
                 peak_time,
-                peak_value,
+                peak_scaled,
                 width=240,
                 height=136,
             )
@@ -820,7 +891,7 @@ def _build_review_peak_cards(
                             html.Div(
                                 [
                                     html.Div(
-                                        f"{metric_label}: {_format_value(peak_value)} at {_format_time(peak_time)} — {label}",
+                                        f"{metric_label}: {_format_value(peak_value, scale=value_scale)} at {_format_time(peak_time)} — {label}",
                                         className="summary-peak-title",
                                     ),
                                     html.Div(badge_label, className=f"summary-peak-badge level-{level}"),
@@ -851,6 +922,7 @@ def _build_side_peak_cards(
     min_gap: Optional[float],
     cache_tag: Optional[str],
     limit: int = 8,
+    value_scale: float = 1.0,
 ) -> html.Div:
     peaks = _top_peaks_spaced(rows, metric_key, limit=limit, min_gap=min_gap)
     if not peaks:
@@ -869,6 +941,7 @@ def _build_side_peak_cards(
     clean = [(x, y) for x, y in zip(xs_vals, ys_vals) if x is not None and y is not None]
     xs = [x for x, _ in clean]
     ys = [y for _, y in clean]
+    graph_ys = [y * value_scale for y in ys] if value_scale != 1.0 else ys
 
     cards: List[html.Div] = []
     for peak in peaks:
@@ -906,12 +979,13 @@ def _build_side_peak_cards(
             preview_key=preview_key,
         )
 
+        peak_scaled = peak_value * value_scale if value_scale != 1.0 else peak_value
         graph_fig = _build_summary_timeline_figure(
             xs,
-            ys,
+            graph_ys,
             color,
             peak_time,
-            peak_value,
+            peak_scaled,
             width=180,
             height=96,
         )
@@ -932,7 +1006,7 @@ def _build_side_peak_cards(
                             html.Div(
                                 [
                                     html.Div(
-                                        f"{metric_label}: {_format_value(peak_value)} at {_format_time(peak_time)} — {label}",
+                                        f"{metric_label}: {_format_value(peak_value, scale=value_scale)} at {_format_time(peak_time)} — {label}",
                                         className="side-peak-title",
                                     ),
                                     html.Div(
@@ -972,13 +1046,15 @@ def _build_metric_figure(
     current_time: Optional[float],
     metric_label: str,
     interpreter,
+    scale: float = 1.0,
 ) -> go.Figure:
     x_vals = [_safe_float(r.get("video_time")) for r in rows]
     y_vals = [_safe_float(r.get(key)) for r in rows]
     clean = [(x, y) for x, y in zip(x_vals, y_vals) if x is not None and y is not None]
     xs = [x for x, _ in clean]
-    ys = [y for _, y in clean]
-    texts = [interpreter(y)[1] for y in ys]
+    raw_ys = [y for _, y in clean]
+    ys = [y * scale for y in raw_ys] if scale != 1.0 else raw_ys
+    texts = [interpreter(y)[1] for y in raw_ys]
 
     fig = go.Figure()
     fig.add_trace(
@@ -1111,6 +1187,17 @@ layout = dbc.Container(
                         ),
                         html.Div(
                             [
+                                html.Div("Session Preview", className="section-title"),
+                                html.Div(
+                                    "Select a session to preview.",
+                                    id="rd-session-preview",
+                                    className="glass-card session-preview-card",
+                                ),
+                            ],
+                            className="session-preview-block",
+                        ),
+                        html.Div(
+                            [
                                 html.Div(id="rd-review-report-title", className="report-title"),
                                 html.Div(id="rd-review-summary", className="glass-card review-card"),
                             ],
@@ -1228,6 +1315,8 @@ layout = dbc.Container(
                                 dcc.Graph(id="rd-review-q-graph", config={"displayModeBar": False}),
                                 html.Div(id="rd-review-hce-header", className="metric-header"),
                                 dcc.Graph(id="rd-review-hce-graph", config={"displayModeBar": False}),
+                                html.Div(id="rd-review-flow-header", className="metric-header"),
+                                dcc.Graph(id="rd-review-flow-graph", config={"displayModeBar": False}),
                             ],
                             id="rd-review-metric-stack",
                             className="glass-card metric-stack",
@@ -1240,6 +1329,7 @@ layout = dbc.Container(
                                             dbc.Tabs(
                                                 [
                                                     dbc.Tab(label="HCE", tab_id="hce"),
+                                                    dbc.Tab(label="Resonance Flow", tab_id="flow"),
                                                     dbc.Tab(label="Q", tab_id="q"),
                                                     dbc.Tab(label="X", tab_id="x"),
                                                 ],
@@ -1310,6 +1400,95 @@ def update_session_status(session_id, pathname):
     session = storage.get_session(session_id)
     label = _format_session_label(session) if session else "Session not found."
     return f"Viewing: {label}"
+
+
+@callback(
+    Output("rd-session-preview", "children"),
+    Input("rd-session-select", "value"),
+    State("url", "pathname"),
+)
+def update_session_preview(session_id, pathname):
+    if pathname != "/review":
+        return no_update
+    if not session_id:
+        return "Select a session to preview."
+
+    summary = _apply_session_config(session_id) if session_id else {}
+    if not summary and session_id:
+        summary = storage.export_session_summary(session_id)
+    if summary:
+        summary = _repair_session_paths(session_id, summary)
+
+    session_dir = None
+    if summary:
+        session_dir_val = summary.get("session_dir")
+        if session_dir_val:
+            session_dir = Path(str(session_dir_val))
+    if not session_dir and session_id:
+        session_meta = storage.get_session(session_id)
+        session_dir_val = session_meta.get("session_dir") if session_meta else None
+        if session_dir_val:
+            session_dir = Path(str(session_dir_val))
+
+    scene_rows, _bucket = _load_scene_locked_rows(session_dir)
+    avg_hce = _weighted_mean(scene_rows, "hce_mean") if scene_rows else None
+    peak_row = None
+    if scene_rows:
+        peak_row = max(
+            scene_rows,
+            key=lambda row: _safe_float(row.get("hce_mean")) or float("-inf"),
+        )
+    top_peak_val = _safe_float(peak_row.get("hce_mean")) if peak_row else None
+    top_peak_time = _safe_float(peak_row.get("video_time")) if peak_row else None
+
+    video_path = None
+    if summary:
+        video_ref = summary.get("video_path")
+        if video_ref:
+            candidate = Path(str(video_ref))
+            if candidate.exists():
+                video_path = candidate
+    if not video_path:
+        video_path = _resolve_video_path()
+
+    cover_time = top_peak_time if top_peak_time is not None else 10.0
+    asset_root = session_dir or config.RESONANCE_SESSIONS_CURRENT_DIR
+    thumb_dir = asset_root / "review_assets" / "thumbs"
+    thumb_dir.mkdir(parents=True, exist_ok=True)
+    clip_slug = _clip_slug(video_path)
+    thumb_path = thumb_dir / f"session_cover_{session_id}_{clip_slug}.png"
+    if video_path and video_path.exists():
+        _enqueue_thumbnail(video_path, thumb_path, cover_time, width=320)
+
+    query = _cache_query(session_id, f"cover{int(cover_time)}")
+    thumb_src = (
+        f"/resonance/export/review_assets/thumbs/{thumb_path.name}{query}"
+        if thumb_path.exists()
+        else ""
+    )
+    thumb_node = (
+        html.Img(src=thumb_src, className="session-preview-thumb")
+        if thumb_src
+        else html.Div(className="session-preview-thumb placeholder")
+    )
+
+    date_label = _format_datetime(summary.get("start_ts") or summary.get("created_at")) if summary else "—"
+    avg_hce_label = _format_value(avg_hce) if avg_hce is not None else "—"
+    if top_peak_val is not None and top_peak_time is not None:
+        peak_label = f"{_format_value(top_peak_val)} at {_format_time(top_peak_time)}"
+    else:
+        peak_label = "—"
+
+    stats = html.Div(
+        [
+            _preview_stat("Date", date_label),
+            _preview_stat("Avg HCE", avg_hce_label),
+            _preview_stat("Top HCE", peak_label),
+        ],
+        className="session-preview-stats",
+    )
+
+    return html.Div([thumb_node, stats], className="session-preview-body")
 
 
 @callback(
@@ -1400,9 +1579,27 @@ def update_review(_n, pathname, selected_session_id, peak_spacing):
         avg_x = _weighted_mean(scene_rows, "x_mean")
         avg_q = _weighted_mean(scene_rows, "q_mean")
         avg_hce = _weighted_mean(scene_rows, "hce_mean")
+        avg_flow = _weighted_mean(scene_rows, "flow_mean")
         valid_pct = _overall_valid_pct(scene_rows)
         generate_thumbs = True
         generate_graphs = True
+        flow_segments = _flow_segments(scene_rows, threshold=4.0, min_sec=10.0)
+        flow_peaks = _top_peaks_spaced(scene_rows, "flow_mean", limit=5, min_gap=spacing_sec)
+        flow_peak_count = len(flow_peaks)
+        flow_peak_val = _safe_float(flow_peaks[0].get("flow_mean")) if flow_peaks else None
+        flow_vals = [_safe_float(row.get("flow_mean")) for row in scene_rows]
+        flow_vals = [val for val in flow_vals if val is not None]
+        peak_flow = max(flow_vals) if flow_vals else None
+        times = [_safe_float(row.get("video_time")) for row in scene_rows]
+        times = [val for val in times if val is not None]
+        total_duration = max(times) if times else None
+        total_dwell = sum(end - start for start, end in flow_segments)
+        dwell_pct = (total_dwell / total_duration) * 100.0 if total_duration else None
+        longest_seg = max(flow_segments, key=lambda seg: seg[1] - seg[0]) if flow_segments else None
+        avg_flow_duration = (total_dwell / len(flow_segments)) if flow_segments else None
+        score_norm = 10.0
+        score_scale = min((avg_flow or 0.0) / score_norm, 1.0) if avg_flow is not None else 0.0
+        immersion_score = (dwell_pct or 0.0) * score_scale if dwell_pct is not None else None
 
         summary_grid = html.Div(
             [
@@ -1411,11 +1608,25 @@ def update_review(_n, pathname, selected_session_id, peak_spacing):
                     className="summary-card",
                 ),
                 html.Div(
-                    [html.Div("Average Q", className="summary-label"), html.Div(_format_value(avg_q), className="summary-value")],
+                    [
+                        html.Div("Average Q", className="summary-label"),
+                        html.Div(_format_value(avg_q, scale=config.Q_DISPLAY_SCALE), className="summary-value"),
+                    ],
                     className="summary-card",
                 ),
                 html.Div(
                     [html.Div("Average HCE", className="summary-label"), html.Div(_format_value(avg_hce), className="summary-value")],
+                    className="summary-card",
+                ),
+                html.Div(
+                    [html.Div("Average Resonance Flow", className="summary-label"), html.Div(_format_value(avg_flow), className="summary-value")],
+                    className="summary-card",
+                ),
+                html.Div(
+                    [
+                        html.Div("Sustained Immersion", className="summary-label"),
+                        html.Div(f"{immersion_score:.0f}" if immersion_score is not None else "—", className="summary-value"),
+                    ],
                     className="summary-card",
                 ),
                 html.Div(
@@ -1427,6 +1638,71 @@ def update_review(_n, pathname, selected_session_id, peak_spacing):
                 ),
             ],
             className="summary-grid",
+        )
+
+        if longest_seg:
+            longest_label = f"{_format_time(longest_seg[1] - longest_seg[0])} at {_format_time(longest_seg[0])}"
+        else:
+            longest_label = "—"
+        dwell_label = (
+            f"{_format_time(total_dwell)} ({dwell_pct:.0f}%)" if dwell_pct is not None else "—"
+        )
+        avg_dur_label = _format_time(avg_flow_duration) if avg_flow_duration is not None else "—"
+        mean_peak_label = (
+            f"{_format_value(avg_flow)} / {_format_value(peak_flow)}"
+            if avg_flow is not None or peak_flow is not None
+            else "—"
+        )
+        flow_peaks_label = (
+            f"{flow_peak_count} · top {_format_value(flow_peak_val)}"
+            if flow_peak_count
+            else "—"
+        )
+        flow_summary = html.Div(
+            [
+                html.Div("Resonance Flow Analysis", className="summary-subtitle"),
+                html.Div(
+                    [
+                        html.Div(
+                            [
+                                html.Div("Longest Resonance Flow", className="summary-label"),
+                                html.Div(longest_label, className="summary-value"),
+                            ],
+                            className="summary-card",
+                        ),
+                        html.Div(
+                            [
+                                html.Div("Resonance Flow Dwell", className="summary-label"),
+                                html.Div(dwell_label, className="summary-value"),
+                            ],
+                            className="summary-card",
+                        ),
+                        html.Div(
+                            [
+                                html.Div("Avg Resonance Flow Duration", className="summary-label"),
+                                html.Div(avg_dur_label, className="summary-value"),
+                            ],
+                            className="summary-card",
+                        ),
+                        html.Div(
+                            [
+                                html.Div("Mean / Peak Resonance Flow", className="summary-label"),
+                                html.Div(mean_peak_label, className="summary-value"),
+                            ],
+                            className="summary-card",
+                        ),
+                        html.Div(
+                            [
+                                html.Div("Resonance Flow Peaks", className="summary-label"),
+                                html.Div(flow_peaks_label, className="summary-value"),
+                            ],
+                            className="summary-card",
+                        ),
+                    ],
+                    className="summary-grid",
+                ),
+            ],
+            className="flow-summary",
         )
 
         peak_sections = [
@@ -1471,6 +1747,7 @@ def update_review(_n, pathname, selected_session_id, peak_spacing):
                             generate_graphs=generate_graphs,
                             session_id=session_id,
                             min_gap=spacing_sec,
+                            value_scale=config.Q_DISPLAY_SCALE,
                             cache_tag=spacing_tag,
                         ),
                         className="summary-peak-cards",
@@ -1486,7 +1763,7 @@ def update_review(_n, pathname, selected_session_id, peak_spacing):
                             scene_rows,
                             "hce_mean",
                             "HCE",
-                            "#ffd166",
+                            "#fff2d6",
                             _interpret_hce,
                             "Transcendent Peak",
                             asset_root=asset_root,
@@ -1506,9 +1783,10 @@ def update_review(_n, pathname, selected_session_id, peak_spacing):
         peaks_summary = html.Div(peak_sections, className="summary-peaks")
     else:
         summary_grid = html.Div("Scene-locked data not available yet.", className="summary-empty")
+        flow_summary = html.Div("", className="summary-peaks")
         peaks_summary = html.Div("", className="summary-peaks")
 
-    content = html.Div([meta, summary_grid, peaks_summary], className="summary-stack")
+    content = html.Div([meta, summary_grid, flow_summary, peaks_summary], className="summary-stack")
 
     annotations = _load_annotations_for_session(session_dir)
     annotations_panel = render_annotation_panel(annotations)
@@ -1585,12 +1863,28 @@ def update_review_peaks_panel(_n, pathname, selected_session_id, metric_tab, pea
             min_gap=spacing_sec,
             cache_tag=cache_tag,
             limit=8,
+            value_scale=config.Q_DISPLAY_SCALE,
+        )
+    if metric_tab == "flow":
+        return _build_side_peak_cards(
+            scene_rows,
+            "flow_mean",
+            "Resonance Flow",
+            "#ffd700",
+            _interpret_flow,
+            "Resonance Flow",
+            asset_root=session_dir,
+            video_path=video_path,
+            session_id=session_id,
+            min_gap=spacing_sec,
+            cache_tag=cache_tag,
+            limit=8,
         )
     return _build_side_peak_cards(
         scene_rows,
         "hce_mean",
         "HCE",
-        "#ffd166",
+        "#fff2d6",
         _interpret_hce,
         "Peak Portal",
         asset_root=session_dir,
@@ -1714,10 +2008,17 @@ def update_review_timeline(_n, selected_session_id, pathname, playback_store):
         "X": [r.get("X") for r in rows],
         "Q_vibe_focus": [r.get("Q_vibe_focus") or r.get("Q_abs") for r in rows],
         "HCE": [r.get("HCE") for r in rows],
+        "Flow": [r.get("Flow") for r in rows],
     }
     annotations = _load_annotations_for_session(session_dir)
     playback_time = playback_store.get("currentTime") if playback_store else None
-    fig = make_timeline_figure(t, series, playback_time=playback_time, annotations=annotations)
+    fig = make_timeline_figure(
+        t,
+        series,
+        playback_time=playback_time,
+        annotations=annotations,
+        q_scale=config.Q_DISPLAY_SCALE,
+    )
     duration = playback_store.get("duration") if playback_store else None
     max_val = float(duration) if duration else (max(t) if t else 1.0)
     current = playback_store.get("currentTime") if playback_store else 0.0
@@ -1728,9 +2029,11 @@ def update_review_timeline(_n, selected_session_id, pathname, playback_store):
     Output("rd-review-x-header", "children"),
     Output("rd-review-q-header", "children"),
     Output("rd-review-hce-header", "children"),
+    Output("rd-review-flow-header", "children"),
     Output("rd-review-x-graph", "figure"),
     Output("rd-review-q-graph", "figure"),
     Output("rd-review-hce-graph", "figure"),
+    Output("rd-review-flow-graph", "figure"),
     Input("rd-review-interval", "n_intervals"),
     Input("url", "pathname"),
     Input("rd-session-select", "value"),
@@ -1738,7 +2041,7 @@ def update_review_timeline(_n, selected_session_id, pathname, playback_store):
 )
 def update_scene_locked_panel(_n, pathname, selected_session_id, slider_value):
     if pathname != "/review":
-        return (no_update,) * 6
+        return (no_update,) * 8
     session = _apply_session_config(selected_session_id) if selected_session_id else {}
     session_dir = None
     if session:
@@ -1753,27 +2056,40 @@ def update_scene_locked_panel(_n, pathname, selected_session_id, slider_value):
         empty_header_x = _metric_header("X", None, "No data", "unknown")
         empty_header_q = _metric_header("Q", None, "No data", "unknown")
         empty_header_h = _metric_header("HCE", None, "No data", "unknown")
+        empty_header_f = _metric_header("Resonance Flow", None, "No data", "unknown")
         empty_fig = _empty_metric_figure("No scene data yet")
-        return empty_header_x, empty_header_q, empty_header_h, empty_fig, empty_fig, empty_fig
+        return empty_header_x, empty_header_q, empty_header_h, empty_header_f, empty_fig, empty_fig, empty_fig, empty_fig
 
     current_row = _nearest_row(scene_rows, current_time)
     x_val = _safe_float((current_row or {}).get("x_mean"))
     q_val = _safe_float((current_row or {}).get("q_mean"))
     h_val = _safe_float((current_row or {}).get("hce_mean"))
+    f_val = _safe_float((current_row or {}).get("flow_mean"))
 
     x_label, _x_detail, x_level = _interpret_x(x_val)
     q_label, _q_detail, q_level = _interpret_q(q_val)
     h_label, _h_detail, h_level = _interpret_hce(h_val)
+    f_label, _f_detail, f_level = _interpret_flow(f_val)
 
     x_header = _metric_header("X", x_val, x_label, x_level)
-    q_header = _metric_header("Q", q_val, q_label, q_level)
+    q_header = _metric_header("Q", (q_val * config.Q_DISPLAY_SCALE) if q_val is not None else None, q_label, q_level)
     h_header = _metric_header("HCE", h_val, h_label, h_level)
+    f_header = _metric_header("Resonance Flow", f_val, f_label, f_level)
 
     x_fig = _build_metric_figure(scene_rows, "x_mean", "#00f5ff", current_time, "X", _interpret_x)
-    q_fig = _build_metric_figure(scene_rows, "q_mean", "#ff4fd8", current_time, "Q", _interpret_q)
-    h_fig = _build_metric_figure(scene_rows, "hce_mean", "#ffd166", current_time, "HCE", _interpret_hce)
+    q_fig = _build_metric_figure(
+        scene_rows,
+        "q_mean",
+        "#ff4fd8",
+        current_time,
+        "Q",
+        _interpret_q,
+        scale=config.Q_DISPLAY_SCALE,
+    )
+    h_fig = _build_metric_figure(scene_rows, "hce_mean", "#fff2d6", current_time, "HCE", _interpret_hce)
+    f_fig = _build_metric_figure(scene_rows, "flow_mean", "#ffd700", current_time, "Resonance Flow", _interpret_flow)
 
-    return x_header, q_header, h_header, x_fig, q_fig, h_fig
+    return x_header, q_header, h_header, f_header, x_fig, q_fig, h_fig, f_fig
 
 
 @callback(
@@ -1864,12 +2180,13 @@ def update_review_pdf_pages(_n, pathname, selected_session_id, peak_spacing):
         generate_thumbs=True,
         generate_graphs=True,
         session_id=session_id,
+        value_scale=config.Q_DISPLAY_SCALE,
     )
     h_cards = _build_peak_cards(
         scene_rows,
         "hce_mean",
         "HCE",
-        "#ffd166",
+        "#fff2d6",
         _interpret_hce,
         "Transcendent Peak",
         peaks=h_peaks,
@@ -1946,9 +2263,10 @@ clientside_callback(
     Input("rd-review-x-graph", "hoverData"),
     Input("rd-review-q-graph", "hoverData"),
     Input("rd-review-hce-graph", "hoverData"),
+    Input("rd-review-flow-graph", "hoverData"),
     State("rd-session-select", "value"),
 )
-def update_review_thumb(timeline_hover, x_hover, q_hover, hce_hover, selected_session_id):
+def update_review_thumb(timeline_hover, x_hover, q_hover, hce_hover, flow_hover, selected_session_id):
     triggered = ctx.triggered_id
     hover_data = None
     metric = None
@@ -1967,8 +2285,12 @@ def update_review_thumb(timeline_hover, x_hover, q_hover, hce_hover, selected_se
         hover_data = hce_hover
         metric = "HCE"
         interpreter = _interpret_hce
+    elif triggered == "rd-review-flow-graph":
+        hover_data = flow_hover
+        metric = "Resonance Flow"
+        interpreter = _interpret_flow
     else:
-        hover_data = timeline_hover or x_hover or q_hover or hce_hover
+        hover_data = timeline_hover or x_hover or q_hover or hce_hover or flow_hover
 
     if not hover_data:
         return None, "Hover the timeline for a preview."
@@ -1994,7 +2316,8 @@ def update_review_thumb(timeline_hover, x_hover, q_hover, hce_hover, selected_se
         label = f"t={float(t_val):.2f}s"
         if metric and interpreter and y_val is not None:
             tag, detail, _level = interpreter(y_val)
-            label = f"{label} · {metric}={_format_value(y_val)} · {tag}"
+            scale = config.Q_DISPLAY_SCALE if metric == "Q" else 1.0
+            label = f"{label} · {metric}={_format_value(y_val, scale=scale)} · {tag}"
         query = _session_query(selected_session_id or registry.state_engine.get_session_id())
         return f"/resonance/thumb/{thumb_name}{query}", label
     return None, "Preview unavailable."
@@ -2007,16 +2330,18 @@ def update_review_thumb(timeline_hover, x_hover, q_hover, hce_hover, selected_se
     Input("rd-review-x-graph", "clickData"),
     Input("rd-review-q-graph", "clickData"),
     Input("rd-review-hce-graph", "clickData"),
+    Input("rd-review-flow-graph", "clickData"),
     State("rd-review-scrub-store", "data"),
 )
-def update_scrub(timeline_click, slider_value, x_click, q_click, hce_click, store):
+def update_scrub(timeline_click, slider_value, x_click, q_click, hce_click, flow_click, store):
     store = store or {}
-    if ctx.triggered_id in {"rd-review-timeline", "rd-review-x-graph", "rd-review-q-graph", "rd-review-hce-graph"}:
+    if ctx.triggered_id in {"rd-review-timeline", "rd-review-x-graph", "rd-review-q-graph", "rd-review-hce-graph", "rd-review-flow-graph"}:
         click_data = {
             "rd-review-timeline": timeline_click,
             "rd-review-x-graph": x_click,
             "rd-review-q-graph": q_click,
             "rd-review-hce-graph": hce_click,
+            "rd-review-flow-graph": flow_click,
         }.get(ctx.triggered_id)
         if click_data:
             point = (click_data.get("points") or [{}])[0]

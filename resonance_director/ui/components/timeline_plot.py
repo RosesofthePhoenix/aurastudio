@@ -2,6 +2,9 @@ from typing import Dict, List, Optional
 
 import plotly.graph_objects as go
 
+FLOW_LOCK_THRESHOLD = 4.0
+FLOW_LOCK_MIN_SEC = 10.0
+
 
 def _add_glow_trace(fig: go.Figure, x, y, name: str, color: str, width: int = 2) -> None:
     fig.add_trace(
@@ -33,6 +36,7 @@ def make_timeline_figure(
     series: Dict[str, List[object]],
     playback_time: Optional[float] = None,
     annotations: Optional[List[Dict[str, object]]] = None,
+    q_scale: float = 1.0,
 ) -> go.Figure:
     fig = go.Figure()
     if not t:
@@ -56,13 +60,56 @@ def make_timeline_figure(
     x_series = series.get("X", [])
     q_series = series.get("Q_vibe_focus", []) or series.get("Q_abs", [])
     hce_series = series.get("HCE", [])
+    flow_series = series.get("Flow", [])
 
     if x_series:
         _add_glow_trace(fig, t, x_series, "X", "#00f5ff", width=2)
     if q_series:
-        _add_glow_trace(fig, t, q_series, "Q", "#ff4fd8", width=2)
+        scaled_q = [
+            (float(val) * q_scale if val is not None else None)
+            for val in q_series
+        ]
+        _add_glow_trace(fig, t, scaled_q, "Q", "#ff4fd8", width=2)
     if hce_series:
-        _add_glow_trace(fig, t, hce_series, "HCE", "#ffd166", width=2)
+        _add_glow_trace(fig, t, hce_series, "HCE", "#fff2d6", width=2)
+    if flow_series:
+        _add_glow_trace(fig, t, flow_series, "Resonance Flow", "#ffd700", width=2)
+
+    if flow_series and t:
+        segments = []
+        in_seg = False
+        seg_start = None
+        for tv, fv in zip(t, flow_series):
+            if fv is None:
+                if in_seg:
+                    seg_end = float(tv)
+                    if seg_start is not None and seg_end - seg_start >= FLOW_LOCK_MIN_SEC:
+                        segments.append((seg_start, seg_end))
+                    in_seg = False
+                continue
+            if float(fv) >= FLOW_LOCK_THRESHOLD:
+                if not in_seg:
+                    in_seg = True
+                    seg_start = float(tv)
+            else:
+                if in_seg:
+                    seg_end = float(tv)
+                    if seg_start is not None and seg_end - seg_start >= FLOW_LOCK_MIN_SEC:
+                        segments.append((seg_start, seg_end))
+                    in_seg = False
+        if in_seg and seg_start is not None:
+            seg_end = float(t[-1])
+            if seg_end - seg_start >= FLOW_LOCK_MIN_SEC:
+                segments.append((seg_start, seg_end))
+
+        for start, end in segments:
+            fig.add_vrect(
+                x0=start,
+                x1=end,
+                fillcolor="rgba(255, 215, 0, 0.18)",
+                line_width=0,
+                layer="below",
+            )
 
     if annotations:
         ann_x = []

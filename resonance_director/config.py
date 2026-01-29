@@ -35,6 +35,7 @@ DEFAULT_PROFILE = "Resonance Demo"
 CANONICAL_Q: str = "vibe_focus"
 NEUROMETRICS_Q_OPTIONS: List[str] = ["vibe_focus", "vibe", "abs", "vibe_focus_e"]
 HCE_PEAK_THRESHOLD: float = 40.0
+Q_DISPLAY_SCALE: float = 10.0
 
 # App runtime
 APP_PORT = int(__import__("os").environ.get("RESONANCE_PORT", "8061"))
@@ -135,6 +136,7 @@ __all__ = [
     "CANONICAL_Q",
     "NEUROMETRICS_Q_OPTIONS",
     "HCE_PEAK_THRESHOLD",
+    "Q_DISPLAY_SCALE",
     "APP_PORT",
     "ensure_required_paths",
     "create_session_dir",

@@ -74,6 +74,18 @@ def _interpret_hce(value: Optional[float]) -> Tuple[str, str, str]:
     return "Peak Portal", "Transcendent — signature chills resonance.", "peak"
 
 
+def _interpret_flow(value: Optional[float]) -> Tuple[str, str, str]:
+    if value is None:
+        return "No data", "No flow data yet.", "unknown"
+    if value < 2:
+        return "Low Flow", "Immersion not holding yet.", "low"
+    if value < 4:
+        return "Building Flow", "Resonance rising, not locked.", "mid"
+    if value < 7:
+        return "Resonance Lock", "Sustained immersion and lock-in.", "high"
+    return "Flow Peak", "Exceptional sustained resonance.", "peak"
+
+
 def _metric_header(metric: str, value: Optional[float], label: str, level: str) -> html.Div:
     return html.Div(
         [
@@ -119,13 +131,15 @@ def _build_metric_figure(
     metric_label: str,
     interpreter,
     focus_time: Optional[float] = None,
+    scale: float = 1.0,
 ) -> go.Figure:
     x_vals = [_safe_float(r.get("video_time")) for r in rows]
     y_vals = [_safe_float(r.get(key)) for r in rows]
     clean = [(x, y) for x, y in zip(x_vals, y_vals) if x is not None and y is not None]
     xs = [x for x, _ in clean]
-    ys = [y for _, y in clean]
-    texts = [interpreter(y)[1] for y in ys]
+    raw_ys = [y for _, y in clean]
+    ys = [y * scale for y in raw_ys] if scale != 1.0 else raw_ys
+    texts = [interpreter(y)[1] for y in raw_ys]
 
     fig = go.Figure()
     _add_glow_trace(fig, xs, ys, metric_label, color)
@@ -191,6 +205,7 @@ def _aggregate_scene_locked(history: Dict[str, List[object]], bucket_sec: float 
     video_times = history.get("video_time", [])
     active_flags = history.get("video_active", [])
     xs = history.get("X", [])
+    flows = history.get("Flow", [])
     qs = history.get("Q_vibe_focus", []) or history.get("Q_abs", [])
     hces = history.get("HCE", [])
     valids = history.get("valid", [])
@@ -208,6 +223,7 @@ def _aggregate_scene_locked(history: Dict[str, List[object]], bucket_sec: float 
             {
                 "video_time": key,
                 "x_sum": 0.0,
+                "flow_sum": 0.0,
                 "q_sum": 0.0,
                 "hce_sum": 0.0,
                 "valid_count": 0,
@@ -218,6 +234,10 @@ def _aggregate_scene_locked(history: Dict[str, List[object]], bucket_sec: float 
             x_val = _safe_float(xs[idx])
             if x_val is not None:
                 bucket["x_sum"] += x_val
+        if idx < len(flows):
+            flow_val = _safe_float(flows[idx])
+            if flow_val is not None:
+                bucket["flow_sum"] += flow_val
         if idx < len(qs):
             q_val = _safe_float(qs[idx])
             if q_val is not None:
@@ -240,6 +260,7 @@ def _aggregate_scene_locked(history: Dict[str, List[object]], bucket_sec: float 
             {
                 "video_time": bucket["video_time"],
                 "x_mean": bucket["x_sum"] / n_samples,
+                "flow_mean": bucket["flow_sum"] / n_samples,
                 "q_mean": bucket["q_sum"] / n_samples,
                 "hce_mean": bucket["hce_sum"] / n_samples,
                 "valid_pct": (bucket["valid_count"] / n_samples) * 100.0,
@@ -421,6 +442,11 @@ layout = dbc.Container(
                                                 id="rd-playback-hce-graph",
                                                 config={"displayModeBar": False},
                                             ),
+                                            html.Div(id="rd-playback-flow-header", className="metric-header"),
+                                            dcc.Graph(
+                                                id="rd-playback-flow-graph",
+                                                config={"displayModeBar": False},
+                                            ),
                                         ],
                                         className="metric-stack",
                                     ),
@@ -549,6 +575,7 @@ def update_live_view(_n, playback_store, session_store):
         sliced,
         playback_time if aligned else None,
         annotations=annotations,
+        q_scale=config.Q_DISPLAY_SCALE,
     )
 
     flare_style = {"display": "none"}
@@ -566,7 +593,7 @@ def update_live_view(_n, playback_store, session_store):
 
     return (
         _fmt(x_val),
-        _fmt(q_val),
+        _fmt(q_val, scale=config.Q_DISPLAY_SCALE),
         _fmt(h_val, scale=1.0),
         orb_x_style,
         orb_q_style,
@@ -596,12 +623,13 @@ def toggle_metric_panel(n_clicks, is_open):
     Input("rd-playback-x-graph", "clickData"),
     Input("rd-playback-q-graph", "clickData"),
     Input("rd-playback-hce-graph", "clickData"),
+    Input("rd-playback-flow-graph", "clickData"),
     State("rd-metric-focus-store", "data"),
     prevent_initial_call=True,
 )
-def update_metric_focus(x_click, q_click, hce_click, store):
+def update_metric_focus(x_click, q_click, hce_click, flow_click, store):
     store = store or {}
-    click_data = x_click or q_click or hce_click
+    click_data = x_click or q_click or hce_click or flow_click
     if not click_data:
         return store
     point = (click_data.get("points") or [{}])[0]
@@ -616,9 +644,11 @@ def update_metric_focus(x_click, q_click, hce_click, store):
     Output("rd-playback-x-header", "children"),
     Output("rd-playback-q-header", "children"),
     Output("rd-playback-hce-header", "children"),
+    Output("rd-playback-flow-header", "children"),
     Output("rd-playback-x-graph", "figure"),
     Output("rd-playback-q-graph", "figure"),
     Output("rd-playback-hce-graph", "figure"),
+    Output("rd-playback-flow-graph", "figure"),
     Input("rd-live-interval", "n_intervals"),
     State("rd-playback-store", "data"),
     State("rd-metric-focus-store", "data"),
@@ -633,27 +663,41 @@ def update_scene_locked_panel(_n, playback_store, focus_store):
         empty_header_x = _metric_header("X", None, "No data", "unknown")
         empty_header_q = _metric_header("Q", None, "No data", "unknown")
         empty_header_h = _metric_header("HCE", None, "No data", "unknown")
+        empty_header_f = _metric_header("Resonance Flow", None, "No data", "unknown")
         empty_fig = _empty_metric_figure("No scene data yet")
-        return empty_header_x, empty_header_q, empty_header_h, empty_fig, empty_fig, empty_fig
+        return empty_header_x, empty_header_q, empty_header_h, empty_header_f, empty_fig, empty_fig, empty_fig, empty_fig
 
     current_row = _nearest_row(scene_rows, current_time)
     x_val = _safe_float((current_row or {}).get("x_mean"))
     q_val = _safe_float((current_row or {}).get("q_mean"))
     h_val = _safe_float((current_row or {}).get("hce_mean"))
+    f_val = _safe_float((current_row or {}).get("flow_mean"))
 
     x_label, _x_detail, x_level = _interpret_x(x_val)
     q_label, _q_detail, q_level = _interpret_q(q_val)
     h_label, _h_detail, h_level = _interpret_hce(h_val)
+    f_label, _f_detail, f_level = _interpret_flow(f_val)
 
     x_header = _metric_header("X", x_val, x_label, x_level)
-    q_header = _metric_header("Q", q_val, q_label, q_level)
+    q_header = _metric_header("Q", (q_val * config.Q_DISPLAY_SCALE) if q_val is not None else None, q_label, q_level)
     h_header = _metric_header("HCE", h_val, h_label, h_level)
+    f_header = _metric_header("Resonance Flow", f_val, f_label, f_level)
 
     x_fig = _build_metric_figure(scene_rows, "x_mean", "#00f5ff", current_time, "X", _interpret_x, focus_time)
-    q_fig = _build_metric_figure(scene_rows, "q_mean", "#ff4fd8", current_time, "Q", _interpret_q, focus_time)
-    h_fig = _build_metric_figure(scene_rows, "hce_mean", "#ffd166", current_time, "HCE", _interpret_hce, focus_time)
+    q_fig = _build_metric_figure(
+        scene_rows,
+        "q_mean",
+        "#ff4fd8",
+        current_time,
+        "Q",
+        _interpret_q,
+        focus_time,
+        scale=config.Q_DISPLAY_SCALE,
+    )
+    h_fig = _build_metric_figure(scene_rows, "hce_mean", "#fff2d6", current_time, "HCE", _interpret_hce, focus_time)
+    f_fig = _build_metric_figure(scene_rows, "flow_mean", "#ffd700", current_time, "Resonance Flow", _interpret_flow, focus_time)
 
-    return x_header, q_header, h_header, x_fig, q_fig, h_fig
+    return x_header, q_header, h_header, f_header, x_fig, q_fig, h_fig, f_fig
 
 
 @callback(

@@ -49,6 +49,7 @@ class StateEngine:
             "t": deque(maxlen=history_len),
             "ts_unix": deque(maxlen=history_len),
             "X": deque(maxlen=history_len),
+            "Flow": deque(maxlen=history_len),
             "HCE": deque(maxlen=history_len),
             "Q_abs": deque(maxlen=history_len),
             "Q_vibe": deque(maxlen=history_len),
@@ -312,6 +313,7 @@ class StateEngine:
         hce = raw_block.get("HCE_raw") if isinstance(raw_block, dict) else snapshot.get("HCE_raw")
         if hce is None:
             hce = snapshot.get("HCE")
+        flow = snapshot.get("Flow")
         valid = bool((snapshot.get("reliability") or {}).get("valid", False))
         storage.insert_state_summary(
             session_id=session_id,
@@ -320,6 +322,7 @@ class StateEngine:
             x=x,
             q=q,
             hce=hce,
+            flow=flow,
             valid=valid,
         )
 
@@ -328,6 +331,7 @@ class StateEngine:
         self._history_ring["t"].append(snapshot.get("t_session"))
         self._history_ring["ts_unix"].append(snapshot.get("ts_unix"))
         self._history_ring["X"].append(snapshot.get("X"))
+        self._history_ring["Flow"].append(snapshot.get("Flow"))
         self._history_ring["HCE"].append(snapshot.get("HCE"))
         self._history_ring["Q_abs"].append(snapshot.get("Q_abs"))
         self._history_ring["Q_vibe"].append(snapshot.get("Q_vibe"))

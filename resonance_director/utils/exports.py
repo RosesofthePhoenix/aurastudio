@@ -49,8 +49,9 @@ def _write_csv(rows: List[Dict[str, object]], out_path: Path) -> None:
                 "ts_unix",
                 "t_session",
                 "X",
-                "Q_vibe_focus",
+                "Q_scaled",
                 "HCE",
+                "Resonance Flow",
                 "valid",
                 "quality_conf",
             ]
@@ -64,8 +65,9 @@ def _write_csv(rows: List[Dict[str, object]], out_path: Path) -> None:
                     row.get("ts_unix"),
                     rel_val,
                     row.get("X"),
-                    row.get("Q_vibe_focus") or row.get("Q_abs"),
+                    (row.get("Q_vibe_focus") or row.get("Q_abs") or 0.0) * config.Q_DISPLAY_SCALE,
                     row.get("HCE"),
+                    row.get("Flow"),
                     rel_block.get("valid"),
                     rel_block.get("quality_conf"),
                 ]
@@ -77,12 +79,19 @@ def _timeline_plot(rows: List[Dict[str, object]], out_path: Path) -> bool:
         return False
     t = [float(r.get("t_session") or 0.0) for r in rows]
     x_vals = [float(r.get("X") or 0.0) for r in rows]
-    q_vals = [float((r.get("Q_vibe_focus") or r.get("Q_abs") or 0.0)) for r in rows]
+    q_vals = [
+        float((r.get("Q_vibe_focus") or r.get("Q_abs") or 0.0)) * config.Q_DISPLAY_SCALE
+        for r in rows
+    ]
     h_vals = [float(r.get("HCE") or 0.0) for r in rows]
+    f_vals = [float(r.get("Flow") or 0.0) for r in rows]
     fig = go.Figure()
     fig.add_trace(go.Scatter(x=t, y=x_vals, mode="lines", name="X", line=dict(color="#00f5ff", width=3)))
-    fig.add_trace(go.Scatter(x=t, y=q_vals, mode="lines", name="Q", line=dict(color="#ff4fd8", width=3)))
-    fig.add_trace(go.Scatter(x=t, y=h_vals, mode="lines", name="HCE", line=dict(color="#ffd166", width=3)))
+    fig.add_trace(
+        go.Scatter(x=t, y=q_vals, mode="lines", name="Q (x10)", line=dict(color="#ff4fd8", width=3))
+    )
+    fig.add_trace(go.Scatter(x=t, y=h_vals, mode="lines", name="HCE", line=dict(color="#fff2d6", width=3)))
+    fig.add_trace(go.Scatter(x=t, y=f_vals, mode="lines", name="Resonance Flow", line=dict(color="#ffd700", width=3)))
     fig.update_layout(
         template="plotly_dark",
         paper_bgcolor="rgba(0,0,0,0)",
@@ -118,7 +127,7 @@ def _detect_peaks(rows: List[Dict[str, object]], threshold: float) -> List[Dict[
                 "video_time": t_session,
                 "hce": hce,
                 "x": row.get("X"),
-                "q": row.get("Q_vibe_focus") or row.get("Q_abs"),
+                "q": (row.get("Q_vibe_focus") or row.get("Q_abs") or 0.0) * config.Q_DISPLAY_SCALE,
             }
         )
         last_peak_t = t_session
@@ -145,6 +154,7 @@ def write_scene_locked_aggregate(bucket_sec: float = 0.25) -> List[Dict[str, obj
                 "x_sum": 0.0,
                 "q_sum": 0.0,
                 "hce_sum": 0.0,
+                "flow_sum": 0.0,
                 "n_samples": 0,
                 "valid_count": 0,
             },
@@ -152,12 +162,15 @@ def write_scene_locked_aggregate(bucket_sec: float = 0.25) -> List[Dict[str, obj
         x_val = _safe_float(row.get("X"))
         q_val = _safe_float(row.get("Q_vibe_focus") or row.get("Q_abs"))
         h_val = _safe_float(row.get("HCE"))
+        f_val = _safe_float(row.get("Flow"))
         if x_val is not None:
             bucket["x_sum"] += x_val
         if q_val is not None:
             bucket["q_sum"] += q_val
         if h_val is not None:
             bucket["hce_sum"] += h_val
+        if f_val is not None:
+            bucket["flow_sum"] += f_val
         bucket["n_samples"] += 1
         valid = row.get("valid")
         if valid is None:
@@ -177,6 +190,7 @@ def write_scene_locked_aggregate(bucket_sec: float = 0.25) -> List[Dict[str, obj
                 "x_mean": bucket["x_sum"] / n_samples,
                 "q_mean": bucket["q_sum"] / n_samples,
                 "hce_mean": bucket["hce_sum"] / n_samples,
+                "flow_mean": bucket["flow_sum"] / n_samples,
                 "valid_pct": (bucket["valid_count"] / n_samples) * 100.0,
                 "n_samples": n_samples,
             }

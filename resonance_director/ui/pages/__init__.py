@@ -1,12 +1,14 @@
 from dash import Input, Output
 import dash_bootstrap_components as dbc
 
-from . import guide, home, playback, review
+from . import compare, guide, home, playback, reels, review
 
 PAGES = [
     {"name": "Home", "path": "/", "layout": home.layout},
     {"name": "Playback", "path": "/playback", "layout": playback.layout},
     {"name": "Review", "path": "/review", "layout": review.layout},
+    {"name": "Reels", "path": "/reels", "layout": reels.layout},
+    {"name": "Compare", "path": "/compare", "layout": compare.layout},
     {"name": "Guide", "path": "/guide", "layout": guide.layout},
 ]
 
