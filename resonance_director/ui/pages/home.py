@@ -11,6 +11,39 @@ from resonance_director.app_state import registry
 
 VIDEO_EXTS = {".mp4", ".mov", ".mkv", ".avi", ".webm", ".m4v"}
 
+PORTAL_CARDS = [
+    {
+        "title": "Director Module",
+        "subtitle": "Live Resonance Sessions",
+        "href": "/playback",
+        "icon": "PLAY",
+    },
+    {
+        "title": "Review Module",
+        "subtitle": "Deep Resonance Analysis",
+        "href": "/review",
+        "icon": "REVIEW",
+    },
+    {
+        "title": "Reels Module",
+        "subtitle": "Chills Reels & Trailers",
+        "href": "/reels",
+        "icon": "REELS",
+    },
+    {
+        "title": "Compare Module",
+        "subtitle": "Cut Comparison",
+        "href": "/compare",
+        "icon": "A/B",
+    },
+    {
+        "title": "Guide",
+        "subtitle": "Metrics & Workflow Guide",
+        "href": "/guide",
+        "icon": "GUIDE",
+    },
+]
+
 
 def _list_video_files() -> list[Path]:
     video_dir = config.RESONANCE_VIDEO_DIR
@@ -26,26 +59,47 @@ def _build_video_options(files: list[Path]) -> list[dict]:
 
 layout = dbc.Container(
     [
+        html.Div(
+            [
+                html.Div("Resonance Studio", className="studio-hero-title"),
+                html.Div("Hollywood Resonance Track Suite", className="studio-hero-subtitle"),
+            ],
+            className="studio-hero glass-card",
+        ),
+        html.Div(
+            [
+                dcc.Link(
+                    [
+                        html.Div(
+                            [
+                                html.Div(card["icon"], className="portal-icon"),
+                                html.Div(card["title"], className="portal-title"),
+                                html.Div(card["subtitle"], className="portal-subtitle"),
+                            ],
+                            className="portal-card",
+                        )
+                    ],
+                    href=card["href"],
+                    className="portal-card-link",
+                )
+                for card in PORTAL_CARDS
+            ],
+            className="portal-grid",
+        ),
         dbc.Row(
             [
                 dbc.Col(
                     [
                         html.Div(
                             [
-                                html.Div("Cosmic Transcendence Demo", className="hero-kicker"),
-                                html.H2("Load a video and begin a live resonance session", className="hero-title"),
-                                html.P(
-                                    "EEG neurometrics stream in real time, generating a resonance track "
-                                    "and highlighting transcendent moments as they happen.",
-                                    className="hero-subtitle",
+                                html.Div("Start a Director Session", className="section-title"),
+                                html.Div(
+                                    "Select a video, then launch a live resonance session.",
+                                    className="section-subtitle",
                                 ),
                                 html.Div(
                                     [
-                                        html.Div("Video Library", className="upload-cta"),
-                                        html.Div(
-                                            "Copy videos into the folder below, then select one to load.",
-                                            className="upload-subtitle",
-                                        ),
+                                        html.Div("Video Library", className="summary-label"),
                                         dcc.Dropdown(
                                             id="rd-video-select",
                                             options=[],
@@ -100,7 +154,7 @@ layout = dbc.Container(
                 ),
             ],
             className="g-4",
-        )
+        ),
     ],
     fluid=True,
     className="page-container",
@@ -185,7 +239,7 @@ def start_session(n_clicks, session_store, playback_store):
             "eeg_t0": float(snap.get("t_session") or 0.0),
             "video_t0": float((playback_store or {}).get("currentTime") or 0.0),
         }
-        return session_store, "Session started. Jumping to Playback…", "/playback"
+        return session_store, "Session started. Opening Director module…", "/playback"
     except Exception as exc:
         return session_store, f"Failed to start session: {exc}", no_update
 

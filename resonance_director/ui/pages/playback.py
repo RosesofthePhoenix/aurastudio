@@ -315,9 +315,9 @@ layout = dbc.Container(
                     [
                         html.Div(
                             [
-                                html.Div("Playback View", className="section-title"),
+                                html.Div("Director Module – Live Resonance Session", className="section-title"),
                                 html.Div(
-                                    "Video playback synced with live X/Q/HCE overlays.",
+                                    "Live video playback synced with resonance metrics.",
                                     className="section-subtitle",
                                 ),
                             ],
@@ -404,6 +404,7 @@ layout = dbc.Container(
                                     n_clicks=0,
                                 ),
                                 html.Div(id="rd-export-status", className="export-status"),
+                                html.Div("Export from Resonance Studio", className="export-status"),
                             ],
                             className="export-row",
                         ),
@@ -432,11 +433,6 @@ layout = dbc.Container(
                                                 id="rd-playback-x-graph",
                                                 config={"displayModeBar": False},
                                             ),
-                                            html.Div(id="rd-playback-q-header", className="metric-header"),
-                                            dcc.Graph(
-                                                id="rd-playback-q-graph",
-                                                config={"displayModeBar": False},
-                                            ),
                                             html.Div(id="rd-playback-hce-header", className="metric-header"),
                                             dcc.Graph(
                                                 id="rd-playback-hce-graph",
@@ -445,6 +441,11 @@ layout = dbc.Container(
                                             html.Div(id="rd-playback-flow-header", className="metric-header"),
                                             dcc.Graph(
                                                 id="rd-playback-flow-graph",
+                                                config={"displayModeBar": False},
+                                            ),
+                                            html.Div(id="rd-playback-q-header", className="metric-header"),
+                                            dcc.Graph(
+                                                id="rd-playback-q-graph",
                                                 config={"displayModeBar": False},
                                             ),
                                         ],

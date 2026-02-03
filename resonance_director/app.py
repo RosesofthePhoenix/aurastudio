@@ -14,7 +14,7 @@ from resonance_director.engine import storage
 
 
 def create_app() -> Dash:
-    """Instantiate the Resonance Director Dash app."""
+    """Instantiate the Resonance Studio Dash app."""
     storage.init_db()
     config.ensure_required_paths()
     app = Dash(
@@ -23,7 +23,7 @@ def create_app() -> Dash:
         suppress_callback_exceptions=True,
         assets_folder=str(config.ROOT_DIR / "resonance_director" / "assets"),
     )
-    app.title = "Resonance Director"
+    app.title = "Resonance Studio"
 
     # Import layout/pages AFTER app is created so @callback decorators bind to this app.
     from resonance_director.ui import pages

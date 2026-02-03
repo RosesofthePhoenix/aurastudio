@@ -1,4 +1,4 @@
-"""Centralized service registry for Resonance Director."""
+"""Centralized service registry for Resonance Studio."""
 
 from dataclasses import dataclass, field
 from pathlib import Path

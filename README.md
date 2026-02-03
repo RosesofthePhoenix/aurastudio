@@ -1,15 +1,17 @@
-# Resonance Director
+# Resonance Studio
 
-Resonance Director is a cinematic analysis app for directors to measure **audience resonance** during video playback using EEG. It provides **scene‑locked, second‑by‑second** insights into:
+Resonance Studio is a cinematic analysis suite for directors to measure **audience resonance** during video playback using EEG. The **Director Module** provides **scene‑locked, second‑by‑second** insights into:
 
 - **X (Attention / Neural Drive)** — are viewers locked in or drifting?
 - **Q (Emotional Resonance)** — how deeply they feel the scene
 - **HCE (Transcendence)** — rare, goosebump‑level “magic moments”
 - **Resonance Flow (Sustained Immersion)** — sustained lock‑in over minutes
 
-The app supports **live playback analysis** and **deep post‑session review** with scene‑locked timelines, peak detection, annotations, and exports.
+The suite supports **live playback analysis**, **deep post‑session review**, **reels generation**, and exports.
 
 ## Version
+
+**V2.1** — Resonance Studio suite branding + Home portal, Reels upgrades (X/Blend strategies, Auto length, Remaster mode, burned‑in labels), and Review playback smoothness improvements.
 
 **V2.0** — Resonance Flow metric end‑to‑end, new Resonance Reels + Compare Cuts pages, expanded Review analysis (Flow summaries + Sustained Immersion), and a redesigned Guide with interactive badges.
 
@@ -29,15 +31,15 @@ Open: `http://localhost:8061`
 
 ## Core Features
 
-- Live playback with stacked **X/Q/HCE/Resonance Flow** graphs + cinematic badges
+- Director Module live playback with stacked **X/HCE/Resonance Flow/Q** graphs + cinematic badges
 - Scene‑locked timeline (video‑time aligned) with **Resonance‑Lock banding** when Flow is sustained
-- Review mode with summary stats + peak cards + hover video previews (15–30s)
+- Review Module with summary stats + peak cards + hover video previews (15–30s)
 - **Flow analysis**: Average Flow, Flow Peaks, Flow Dwell %, Longest Segment, Sustained Immersion Score
 - Minimum peak spacing control (5/10/15/30/60s)
 - Annotations anchored to video time
 - Preview audio toggle (click once to enable due to browser autoplay rules)
-- **Resonance Reels** page — one‑click “Chills Reel” (Flow/HCE peak‑based clip assembly)
-- **Compare Cuts** page — overlay two sessions with delta stats
+- **Reels Module** — multi‑strategy reels (Flow/HCE/X blends), Auto length, Remaster mode, optional burned‑in labels
+- **Compare Module** — overlay two sessions with delta stats
 - Export track (CSV/PNG/peaks/scene_locked) + PDF export of Review snapshots
 - Guide page with interactive example badges + animated demos
 
@@ -59,11 +61,11 @@ resonance_director/
   ui/
     resonance_layout.py      # Global layout
     pages/
-      home.py                # Session start + video selector
-      playback.py            # Live playback UI
-      review.py              # Review analysis + exports
-      reels.py               # Resonance Reels (Generate Chills Reel)
-      compare.py             # Compare Cuts (A/B session overlay)
+      home.py                # Suite portal + session start
+      playback.py            # Director module (live playback)
+      review.py              # Review module + exports
+      reels.py               # Reels module (multi‑strategy reels)
+      compare.py             # Compare module (A/B overlay)
       guide.py               # Hollywood-centric metrics guide
     components/
       timeline_plot.py
@@ -127,7 +129,7 @@ Typical display range: **0 – 2.5+**
 ## Dependencies
 
 - Python 3.x
-- `ffmpeg` (required for thumbnails, preview clips, and reels)
+- `ffmpeg` (required for thumbnails, preview clips, reels, and burned‑in labels)
 - LSL + Muse headset (optional, for live data)
 
 ## Troubleshooting

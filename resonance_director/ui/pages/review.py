@@ -1118,7 +1118,7 @@ def _nearest_row(rows: List[Dict[str, object]], target: Optional[float]) -> Opti
 
 layout = dbc.Container(
     [
-        dcc.Interval(id="rd-review-interval", interval=2000, n_intervals=0),
+        dcc.Interval(id="rd-review-interval", interval=500, n_intervals=0),
         dcc.Store(id="rd-review-playback-store", storage_type="session"),
         dcc.Store(id="rd-preview-audio-store", storage_type="session", data={"enabled": False}),
         html.Div(id="rd-preview-audio-flag", style={"display": "none"}, **{"data-enabled": "0"}),
@@ -1127,9 +1127,9 @@ layout = dbc.Container(
             [
                 dbc.Col(
                     [
-                        html.Div("Post-Session Review", className="section-title"),
+                        html.Div("Review Module – Resonance Analysis", className="section-title"),
                         html.Div(
-                            "Explore the generated resonance track and export artifacts.",
+                            "Explore resonance tracks, peaks, and Flow analysis.",
                             className="section-subtitle",
                         ),
                         html.Div(
@@ -1209,7 +1209,7 @@ layout = dbc.Container(
                                     id="rd-review-video",
                                     className="rd-review-video",
                                     controls=True,
-                                    preload="metadata",
+                                    preload="auto",
                                 ),
                                 html.Div(id="rd-review-video-status", className="video-status"),
                             ],
@@ -1224,6 +1224,7 @@ layout = dbc.Container(
                                     max=1,
                                     step=0.25,
                                     value=0,
+                                    updatemode="mouseup",
                                     className="review-slider",
                                 ),
                             ],
@@ -1274,6 +1275,7 @@ layout = dbc.Container(
                                     href="/resonance/export/resonance_plot.png",
                                     className="export-link",
                                 ),
+                                html.Div("Export from Resonance Studio", className="export-status"),
                             ],
                             className="export-links",
                         ),
@@ -1370,10 +1372,9 @@ layout = dbc.Container(
     Output("rd-session-select", "options"),
     Output("rd-session-select", "value"),
     Input("url", "pathname"),
-    Input("rd-review-interval", "n_intervals"),
     State("rd-session-select", "value"),
 )
-def refresh_session_options(pathname, _n, current_value):
+def refresh_session_options(pathname, current_value):
     if pathname != "/review":
         return no_update, no_update
     sessions = storage.list_sessions()
@@ -1521,12 +1522,11 @@ def update_preview_audio_ui(store):
     Output("rd-review-summary", "children"),
     Output("rd-review-summary-pdf", "children"),
     Output("rd-review-annotations", "children"),
-    Input("rd-review-interval", "n_intervals"),
     Input("url", "pathname"),
     Input("rd-session-select", "value"),
     Input("rd-peak-spacing", "value"),
 )
-def update_review(_n, pathname, selected_session_id, peak_spacing):
+def update_review(pathname, selected_session_id, peak_spacing):
     if pathname != "/review":
         return (no_update,) * 5
     session_id = selected_session_id or registry.state_engine.get_session_id()
@@ -1552,14 +1552,14 @@ def update_review(_n, pathname, selected_session_id, peak_spacing):
             candidate = Path(str(video_ref))
             if candidate.exists():
                 video_path_obj = candidate
-    report_title = "Resonance Director Session Report"
+    report_title = "Resonance Studio Session Report"
     if summary:
         start_ts = _safe_float(summary.get("start_ts"))
         video_label_path = summary.get("video_path") or "—"
         video_name = (
             Path(str(video_label_path)).name if video_label_path not in ("—", None, "") else "—"
         )
-        report_title = f"Resonance Director Session Report — {video_name}"
+        report_title = f"Resonance Studio Session Report — {video_name}"
         meta = html.Div(
             [
                 html.Div(f"Session ID: {summary.get('session_id')}", className="review-line"),
@@ -1708,6 +1708,54 @@ def update_review(_n, pathname, selected_session_id, peak_spacing):
         peak_sections = [
             html.Div(
                 [
+                    html.Div("Top HCE Peaks", className="summary-subtitle"),
+                    html.Div(
+                        _build_review_peak_cards(
+                            scene_rows,
+                            "hce_mean",
+                            "HCE",
+                            "#fff2d6",
+                            _interpret_hce,
+                            "Transcendent Peak",
+                            asset_root=asset_root,
+                            video_path=video_path_obj,
+                            generate_thumbs=generate_thumbs,
+                            generate_graphs=generate_graphs,
+                            session_id=session_id,
+                            min_gap=spacing_sec,
+                            cache_tag=spacing_tag,
+                        ),
+                        className="summary-peak-cards",
+                    ),
+                ],
+                className="summary-peak-group",
+            ),
+            html.Div(
+                [
+                    html.Div("Top Resonance Flow Peaks", className="summary-subtitle"),
+                    html.Div(
+                        _build_review_peak_cards(
+                            scene_rows,
+                            "flow_mean",
+                            "Resonance Flow",
+                            "#ffd700",
+                            _interpret_flow,
+                            "Resonance Flow",
+                            asset_root=asset_root,
+                            video_path=video_path_obj,
+                            generate_thumbs=generate_thumbs,
+                            generate_graphs=generate_graphs,
+                            session_id=session_id,
+                            min_gap=spacing_sec,
+                            cache_tag=spacing_tag,
+                        ),
+                        className="summary-peak-cards",
+                    ),
+                ],
+                className="summary-peak-group flow-peak-group",
+            ),
+            html.Div(
+                [
                     html.Div("Top X Peaks", className="summary-subtitle"),
                     html.Div(
                         _build_review_peak_cards(
@@ -1755,30 +1803,6 @@ def update_review(_n, pathname, selected_session_id, peak_spacing):
                 ],
                 className="summary-peak-group",
             ),
-            html.Div(
-                [
-                    html.Div("Top HCE Peaks", className="summary-subtitle"),
-                    html.Div(
-                        _build_review_peak_cards(
-                            scene_rows,
-                            "hce_mean",
-                            "HCE",
-                            "#fff2d6",
-                            _interpret_hce,
-                            "Transcendent Peak",
-                            asset_root=asset_root,
-                            video_path=video_path_obj,
-                            generate_thumbs=generate_thumbs,
-                            generate_graphs=generate_graphs,
-                            session_id=session_id,
-                            min_gap=spacing_sec,
-                            cache_tag=spacing_tag,
-                        ),
-                        className="summary-peak-cards",
-                    ),
-                ],
-                className="summary-peak-group",
-            ),
         ]
         peaks_summary = html.Div(peak_sections, className="summary-peaks")
     else:
@@ -1795,13 +1819,12 @@ def update_review(_n, pathname, selected_session_id, peak_spacing):
 
 @callback(
     Output("rd-review-peaks-content", "children"),
-    Input("rd-review-interval", "n_intervals"),
     Input("url", "pathname"),
     Input("rd-session-select", "value"),
     Input("rd-review-peaks-metric", "active_tab"),
     Input("rd-peak-spacing", "value"),
 )
-def update_review_peaks_panel(_n, pathname, selected_session_id, metric_tab, peak_spacing):
+def update_review_peaks_panel(pathname, selected_session_id, metric_tab, peak_spacing):
     if pathname != "/review":
         return no_update
     session_id = selected_session_id or registry.state_engine.get_session_id()
@@ -1915,6 +1938,27 @@ clientside_callback(
     State("rd-review-playback-store", "data"),
 )
 
+clientside_callback(
+    """
+    function(store, currentMax) {
+        if (!store) {
+            return [window.dash_clientside.no_update, window.dash_clientside.no_update];
+        }
+        const duration = store.duration || currentMax || 1;
+        const paused = store.paused === true;
+        if (!paused) {
+            return [duration, window.dash_clientside.no_update];
+        }
+        const current = store.currentTime || 0;
+        return [duration, current];
+    }
+    """,
+    Output("rd-review-slider", "max"),
+    Output("rd-review-slider", "value"),
+    Input("rd-review-playback-store", "data"),
+    State("rd-review-slider", "max"),
+)
+
 
 clientside_callback(
     """
@@ -1934,12 +1978,11 @@ clientside_callback(
 @callback(
     Output("rd-review-video", "src"),
     Output("rd-review-video-status", "children"),
-    Input("rd-review-interval", "n_intervals"),
     Input("rd-session-select", "value"),
     Input("url", "pathname"),
     State("rd-review-video", "src"),
 )
-def update_review_video_src(_n, selected_session_id, pathname, current_src):
+def update_review_video_src(selected_session_id, pathname, current_src):
     if pathname != "/review":
         return no_update, no_update
     session_id = selected_session_id or registry.state_engine.get_session_id()
@@ -1968,16 +2011,13 @@ def update_review_video_src(_n, selected_session_id, pathname, current_src):
 
 @callback(
     Output("rd-review-timeline", "figure"),
-    Output("rd-review-slider", "max"),
-    Output("rd-review-slider", "value"),
-    Input("rd-review-interval", "n_intervals"),
     Input("rd-session-select", "value"),
     Input("url", "pathname"),
     State("rd-review-playback-store", "data"),
 )
-def update_review_timeline(_n, selected_session_id, pathname, playback_store):
+def update_review_timeline(selected_session_id, pathname, playback_store):
     if pathname != "/review":
-        return no_update, no_update, no_update
+        return no_update
     session = _apply_session_config(selected_session_id) if selected_session_id else {}
     session_dir = None
     if session:
@@ -2019,10 +2059,7 @@ def update_review_timeline(_n, selected_session_id, pathname, playback_store):
         annotations=annotations,
         q_scale=config.Q_DISPLAY_SCALE,
     )
-    duration = playback_store.get("duration") if playback_store else None
-    max_val = float(duration) if duration else (max(t) if t else 1.0)
-    current = playback_store.get("currentTime") if playback_store else 0.0
-    return fig, max_val, current
+    return fig
 
 
 @callback(
@@ -2034,12 +2071,11 @@ def update_review_timeline(_n, selected_session_id, pathname, playback_store):
     Output("rd-review-q-graph", "figure"),
     Output("rd-review-hce-graph", "figure"),
     Output("rd-review-flow-graph", "figure"),
-    Input("rd-review-interval", "n_intervals"),
     Input("url", "pathname"),
     Input("rd-session-select", "value"),
-    Input("rd-review-slider", "value"),
+    Input("rd-review-scrub-store", "data"),
 )
-def update_scene_locked_panel(_n, pathname, selected_session_id, slider_value):
+def update_scene_locked_panel(pathname, selected_session_id, scrub_store):
     if pathname != "/review":
         return (no_update,) * 8
     session = _apply_session_config(selected_session_id) if selected_session_id else {}
@@ -2050,7 +2086,7 @@ def update_scene_locked_panel(_n, pathname, selected_session_id, slider_value):
             session_dir = Path(str(session_dir_val))
     _maybe_write_scene_locked(session_dir, bucket_sec=0.25)
     scene_rows, _bucket = _load_scene_locked_rows(session_dir)
-    current_time = _safe_float(slider_value)
+    current_time = _safe_float((scrub_store or {}).get("time"))
 
     if not scene_rows:
         empty_header_x = _metric_header("X", None, "No data", "unknown")
@@ -2097,12 +2133,11 @@ def update_scene_locked_panel(_n, pathname, selected_session_id, slider_value):
     Output("rd-review-pdf-q", "children"),
     Output("rd-review-pdf-hce-a", "children"),
     Output("rd-review-pdf-hce-b", "children"),
-    Input("rd-review-interval", "n_intervals"),
     Input("url", "pathname"),
     Input("rd-session-select", "value"),
     Input("rd-peak-spacing", "value"),
 )
-def update_review_pdf_pages(_n, pathname, selected_session_id, peak_spacing):
+def update_review_pdf_pages(pathname, selected_session_id, peak_spacing):
     if pathname != "/review":
         return (no_update,) * 4
     session = _apply_session_config(selected_session_id) if selected_session_id else {}
@@ -2134,7 +2169,7 @@ def update_review_pdf_pages(_n, pathname, selected_session_id, peak_spacing):
     def page_block(title: str, metric_label: str, cards: List[html.Div]) -> html.Div:
         return html.Div(
             [
-                html.Div(f"Resonance Director Session Report — {video_name}", className="report-title"),
+                html.Div(f"Resonance Studio Session Report — {video_name}", className="report-title"),
                 html.Div(f"{metric_label} Peaks — {title}", className="pdf-page-subtitle"),
                 html.Div(f"Session: {session_id}", className="review-line"),
                 html.Div(f"Video: {video_name}", className="review-line"),
@@ -2332,8 +2367,9 @@ def update_review_thumb(timeline_hover, x_hover, q_hover, hce_hover, flow_hover,
     Input("rd-review-hce-graph", "clickData"),
     Input("rd-review-flow-graph", "clickData"),
     State("rd-review-scrub-store", "data"),
+    State("rd-review-playback-store", "data"),
 )
-def update_scrub(timeline_click, slider_value, x_click, q_click, hce_click, flow_click, store):
+def update_scrub(timeline_click, slider_value, x_click, q_click, hce_click, flow_click, store, playback_store):
     store = store or {}
     if ctx.triggered_id in {"rd-review-timeline", "rd-review-x-graph", "rd-review-q-graph", "rd-review-hce-graph", "rd-review-flow-graph"}:
         click_data = {
@@ -2349,5 +2385,8 @@ def update_scrub(timeline_click, slider_value, x_click, q_click, hce_click, flow
             if t_val is not None:
                 store.update({"time": float(t_val)})
     elif ctx.triggered_id == "rd-review-slider":
+        paused = bool((playback_store or {}).get("paused", True))
+        if not paused:
+            return store
         store.update({"time": float(slider_value or 0.0)})
     return store

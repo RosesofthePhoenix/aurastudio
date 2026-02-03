@@ -5,7 +5,7 @@ from . import compare, guide, home, playback, reels, review
 
 PAGES = [
     {"name": "Home", "path": "/", "layout": home.layout},
-    {"name": "Playback", "path": "/playback", "layout": playback.layout},
+    {"name": "Director", "path": "/playback", "layout": playback.layout},
     {"name": "Review", "path": "/review", "layout": review.layout},
     {"name": "Reels", "path": "/reels", "layout": reels.layout},
     {"name": "Compare", "path": "/compare", "layout": compare.layout},

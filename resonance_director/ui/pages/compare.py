@@ -98,7 +98,7 @@ def _add_line(fig: go.Figure, xs, ys, color: str, name: str, dash: Optional[str]
 
 layout = dbc.Container(
     [
-        html.Div("Compare Cuts", className="section-title"),
+        html.Div("Compare Module – A/B Analysis", className="section-title"),
         html.Div("Overlay two sessions and compare Resonance Flow + Peaks.", className="section-subtitle"),
         html.Div(
             [

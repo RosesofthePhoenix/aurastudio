@@ -47,6 +47,7 @@ def build_reel(
     clip_dir: Path,
     width: int = 720,
     crossfade_sec: float = 0.6,
+    text_overlay: Optional[str] = None,
 ) -> bool:
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg or not video_path.exists():
@@ -81,8 +82,27 @@ def build_reel(
     for path in clip_paths:
         input_args.extend(["-i", str(path)])
 
+    def _build_drawtext(text: str) -> str:
+        safe_text = text.replace(":", "\\:").replace("'", "\\'")
+        font_path = "/System/Library/Fonts/SFNS.ttf"
+        return (
+            "drawtext="
+            f"fontfile={font_path}:"
+            f"text='{safe_text}':"
+            "x=24:y=24:"
+            "fontsize=24:"
+            "fontcolor=white:"
+            "box=1:"
+            "boxcolor=black@0.45:"
+            "boxborderw=10"
+        )
+
+    drawtext = _build_drawtext(text_overlay) if text_overlay else None
+
     if crossfade_sec <= 0.0:
         filter_complex = f"concat=n={len(clip_paths)}:v=1:a=1[outv][outa]"
+        if drawtext:
+            filter_complex = f"{filter_complex};[outv]{drawtext}[outv_txt]"
         cmd = [
             ffmpeg,
             "-y",
@@ -90,7 +110,7 @@ def build_reel(
             "-filter_complex",
             filter_complex,
             "-map",
-            "[outv]",
+            "[outv_txt]" if drawtext else "[outv]",
             "-map",
             "[outa]",
             "-c:v",
@@ -134,6 +154,9 @@ def build_reel(
         a_label = a_out
 
     filter_complex = ";".join(filter_parts)
+    if drawtext:
+        filter_complex = f"{filter_complex};[{v_label}]{drawtext}[vtxt]"
+        v_label = "vtxt"
     cmd = [
         ffmpeg,
         "-y",

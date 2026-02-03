@@ -137,13 +137,18 @@ def make_timeline_figure(
                 )
             )
 
-    if playback_time is not None:
-        fig.add_vline(
-            x=playback_time,
-            line_width=2,
-            line_dash="solid",
-            line_color="rgba(255, 255, 255, 0.7)",
-        )
+    playback_x = float(playback_time) if playback_time is not None else 0.0
+    fig.add_shape(
+        type="line",
+        x0=playback_x,
+        x1=playback_x,
+        y0=0,
+        y1=1,
+        xref="x",
+        yref="paper",
+        line=dict(width=2, dash="solid", color="rgba(255, 255, 255, 0.7)"),
+        name="playback-line",
+    )
 
     fig.update_layout(
         template="plotly_dark",

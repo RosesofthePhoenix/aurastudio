@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.1.0] - 2026-02-01
+
+### Added
+- Resonance Studio suite branding + Home portal layout.
+- Reels strategies: X Peaks, Blend X + Flow, Blend X + HCE.
+- Reels Auto target length and Remaster Mode.
+- Optional burned‑in reel labels (ffmpeg drawtext).
+- Reel strategy badge in UI.
+
+### Changed
+- Navigation labels to module-style naming (Director/Review/Reels/Compare).
+- Review playback smoothing (reduced server‑side updates while playing).
+
 ## [2.0.0] - 2026-01-29
 
 ### Added

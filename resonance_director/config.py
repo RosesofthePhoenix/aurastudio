@@ -1,4 +1,4 @@
-"""Configuration constants and default paths for Resonance Director."""
+"""Configuration constants and default paths for Resonance Studio."""
 
 import re
 from datetime import datetime

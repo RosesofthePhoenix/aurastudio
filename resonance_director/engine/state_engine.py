@@ -1,4 +1,4 @@
-"""Live LSL pipeline for Resonance Director (X/Q/HCE)."""
+"""Live LSL pipeline for Resonance Studio (X/Q/HCE)."""
 
 from __future__ import annotations
 

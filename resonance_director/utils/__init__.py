@@ -1,1 +1,1 @@
-"""Utilities for Resonance Director."""
+"""Utilities for Resonance Studio."""

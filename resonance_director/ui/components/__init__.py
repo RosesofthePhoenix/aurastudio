@@ -1,1 +1,1 @@
-"""UI components for Resonance Director."""
+"""UI components for Resonance Studio."""

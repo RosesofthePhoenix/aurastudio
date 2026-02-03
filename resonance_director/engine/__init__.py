@@ -1,1 +1,1 @@
-"""Engine package for Resonance Director."""
+"""Engine package for Resonance Studio."""

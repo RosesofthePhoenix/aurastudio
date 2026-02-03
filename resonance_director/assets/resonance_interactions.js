@@ -10,16 +10,20 @@
   }
 
   function toggleFullscreen() {
-    const enabled = !!document.fullscreenElement;
+    const enabled = !!(document.fullscreenElement || document.webkitFullscreenElement);
     if (!enabled) {
       const root = document.documentElement;
       if (root && root.requestFullscreen) {
         root.requestFullscreen();
+      } else if (root && root.webkitRequestFullscreen) {
+        root.webkitRequestFullscreen();
       }
       setFullscreenClass(true);
     } else {
       if (document.exitFullscreen) {
         document.exitFullscreen();
+      } else if (document.webkitExitFullscreen) {
+        document.webkitExitFullscreen();
       }
       setFullscreenClass(false);
     }
@@ -42,7 +46,11 @@
     document.body.dataset.resonanceFsHooked = "1";
 
     document.addEventListener("fullscreenchange", function () {
-      setFullscreenClass(!!document.fullscreenElement);
+      setFullscreenClass(!!(document.fullscreenElement || document.webkitFullscreenElement));
+    });
+
+    document.addEventListener("webkitfullscreenchange", function () {
+      setFullscreenClass(!!(document.fullscreenElement || document.webkitFullscreenElement));
     });
 
     document.addEventListener("keydown", function (evt) {
@@ -60,6 +68,23 @@
         toggleFullscreen();
       }
     });
+  }
+
+  function syncReviewPlaybackLine() {
+    const video = document.getElementById("rd-review-video");
+    const graphWrap = document.getElementById("rd-review-timeline");
+    if (!video || !graphWrap || !window.Plotly) return;
+    const plot = graphWrap.querySelector(".js-plotly-plot");
+    if (!plot || !plot._fullLayout) return;
+    const shapes = plot._fullLayout.shapes || [];
+    if (!shapes.length) return;
+    const idx = shapes.findIndex((shape) => shape && shape.name === "playback-line");
+    if (idx < 0) return;
+    const t = video.currentTime || 0;
+    const update = {};
+    update[`shapes[${idx}].x0`] = t;
+    update[`shapes[${idx}].x1`] = t;
+    window.Plotly.relayout(plot, update);
   }
 
   function attachPreviewHover() {
@@ -151,6 +176,7 @@
     attachVideoEndListener();
     attachFullscreenHandlers();
     attachPreviewHover();
+    syncReviewPlaybackLine();
   }
 
   setInterval(tick, 500);

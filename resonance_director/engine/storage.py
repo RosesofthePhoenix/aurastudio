@@ -1,4 +1,4 @@
-"""SQLite storage helpers for Resonance Director."""
+"""SQLite storage helpers for Resonance Studio."""
 
 from __future__ import annotations
 

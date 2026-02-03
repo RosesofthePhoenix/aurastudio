@@ -160,6 +160,7 @@ layout = dbc.Container(
     [
         html.Div(
             [
+                html.Div("Resonance Studio Guide", className="guide-hero-kicker"),
                 html.Div("Resonance Metrics: The Secret to Audience Magic", className="guide-hero-title"),
                 html.Div("Core Metrics Overview (What They Measure)", className="guide-hero-subtitle"),
             ],
@@ -188,8 +189,8 @@ layout = dbc.Container(
                     className="section-title",
                 ),
                 html.P(
-                    "Traditional tools give blunt scores. Resonance Director delivers four layered, "
-                    "second-by-second insights:",
+                    "Traditional tools give blunt scores. Resonance Studio suite (Director module) delivers four "
+                    "layered, second-by-second insights:",
                     className="guide-paragraph",
                 ),
                 html.Ul(

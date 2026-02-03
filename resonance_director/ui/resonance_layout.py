@@ -35,7 +35,7 @@ def build_layout() -> html.Div:
                 [
                     html.Div(
                         [
-                            html.Div("Resonance Director", className="resonance-title"),
+                            html.Div("Resonance Studio", className="resonance-title"),
                             html.Div(
                                 "Hollywood Resonance Track · Director Mode",
                                 className="resonance-subtitle",
@@ -46,10 +46,10 @@ def build_layout() -> html.Div:
                     html.Div(
                         [
                             dbc.Button("Home", href="/", className="resonance-nav-btn"),
-                            dbc.Button("Playback", href="/playback", className="resonance-nav-btn"),
+                            dbc.Button("Director", href="/playback", className="resonance-nav-btn"),
                             dbc.Button("Review", href="/review", className="resonance-nav-btn"),
                             dbc.Button("Reels", href="/reels", className="resonance-nav-btn"),
-                            dbc.Button("Compare Cuts", href="/compare", className="resonance-nav-btn"),
+                            dbc.Button("Compare", href="/compare", className="resonance-nav-btn"),
                             dbc.Button("Guide", href="/guide", className="resonance-nav-btn"),
                         ],
                         className="resonance-nav",
