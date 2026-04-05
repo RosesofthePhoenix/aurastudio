@@ -79,6 +79,17 @@ def create_app() -> Dash:
         response.headers["Pragma"] = "no-cache"
         return response
 
+    @app.server.route("/resonance/subtitles/<path:filename>")
+    def resonance_subtitles(filename: str):
+        sub_dir = config.RESONANCE_SUBTITLE_DIR.resolve()
+        target = (sub_dir / filename).resolve()
+        if not target.exists() or not target.is_file() or sub_dir not in target.parents:
+            return ("", 404)
+        response = make_response(send_file(target, mimetype="text/vtt", max_age=0))
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+        response.headers["Pragma"] = "no-cache"
+        return response
+
     @app.server.route("/resonance/export-review", methods=["POST"])
     def resonance_export_review():
         payload = request.get_json(silent=True) or {}

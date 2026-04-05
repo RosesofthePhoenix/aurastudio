@@ -7,6 +7,7 @@ from dash import Input, Output, State, callback, dcc, html, no_update
 
 from resonance_director import config
 from resonance_director.app_state import registry
+from resonance_director.utils.subtitles import ensure_subtitle_vtt
 
 
 VIDEO_EXTS = {".mp4", ".mov", ".mkv", ".avi", ".webm", ".m4v"}
@@ -194,6 +195,10 @@ def handle_video_select(filename, playback_store):
     if not video_path.exists() or not video_path.is_file() or video_dir not in video_path.parents:
         return "Video not found in the library. Click Refresh List.", playback_store
     mimetype = mimetypes.guess_type(str(video_path))[0] or "video/mp4"
+    subtitle_src = None
+    subtitle_path = ensure_subtitle_vtt(video_path)
+    if subtitle_path and subtitle_path.exists():
+        subtitle_src = f"/resonance/subtitles/{subtitle_path.name}?ts={time.time()}"
     registry.playback_state.video_path = video_path
     registry.playback_state.video_mimetype = mimetype
     playback_store = playback_store or {}
@@ -202,6 +207,7 @@ def handle_video_select(filename, playback_store):
             "video_src": f"/resonance/video?ts={time.time()}",
             "filename": video_path.name,
             "uploaded_at": time.time(),
+            "subtitle_src": subtitle_src,
         }
     )
     return f"Selected {video_path.name}", playback_store

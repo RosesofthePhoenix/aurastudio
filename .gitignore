@@ -19,8 +19,10 @@ env/
 
 # Local data/output
 resonance_sessions/
+aura_sessions/
 resonance_videos/
 data/*.db
+.env
 
 # OS
 .DS_Store

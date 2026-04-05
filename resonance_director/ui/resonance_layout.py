@@ -48,6 +48,7 @@ def build_layout() -> html.Div:
                             dbc.Button("Home", href="/", className="resonance-nav-btn"),
                             dbc.Button("Director", href="/playback", className="resonance-nav-btn"),
                             dbc.Button("Review", href="/review", className="resonance-nav-btn"),
+                            dbc.Button("Insights", href="/insights", className="resonance-nav-btn"),
                             dbc.Button("Reels", href="/reels", className="resonance-nav-btn"),
                             dbc.Button("Compare", href="/compare", className="resonance-nav-btn"),
                             dbc.Button("Guide", href="/guide", className="resonance-nav-btn"),

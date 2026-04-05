@@ -308,6 +308,8 @@ def _compute_peaks(t: List[float], hce: List[object], threshold: float) -> List[
 
 layout = dbc.Container(
     [
+        dcc.Store(id="rd-subtitle-store", storage_type="session", data={"enabled": False}),
+        html.Div(id="rd-subtitle-ack", style={"display": "none"}),
         dcc.Store(id="rd-metric-focus-store", storage_type="session"),
         dbc.Row(
             [
@@ -326,12 +328,20 @@ layout = dbc.Container(
                         html.Div(
                             [
                                 html.Div(
-                                    dbc.Button(
-                                        "Fullscreen",
-                                        id="rd-fullscreen-btn",
-                                        className="glow-btn fullscreen-btn",
-                                        n_clicks=0,
-                                    ),
+                                    [
+                                        dbc.Button(
+                                            "Fullscreen",
+                                            id="rd-fullscreen-btn",
+                                            className="glow-btn fullscreen-btn",
+                                            n_clicks=0,
+                                        ),
+                                        dbc.Button(
+                                            "Enable Subtitles",
+                                            id="rd-subtitle-toggle",
+                                            className="ghost-btn subtitle-toggle-btn",
+                                            n_clicks=0,
+                                        ),
+                                    ],
                                     className="fullscreen-row",
                                 ),
                                 html.Video(
@@ -339,6 +349,15 @@ layout = dbc.Container(
                                     className="rd-video-player",
                                     controls=True,
                                     preload="metadata",
+                                    children=[
+                                        html.Track(
+                                            id="rd-video-subs",
+                                            kind="subtitles",
+                                            src="",
+                                            srcLang="en",
+                                            label="English",
+                                        )
+                                    ],
                                 ),
                                 html.Div(id="rd-video-status", className="video-status"),
                             ],
@@ -491,6 +510,56 @@ clientside_callback(
 )
 
 
+clientside_callback(
+    """
+    function(store, playback) {
+        const video = document.getElementById("rd-video");
+        const track = document.getElementById("rd-video-subs");
+        if (!video || !track) {
+            return "";
+        }
+        const enabled = !!(store && store.enabled);
+        const hasSubs = !!(playback && playback.subtitle_src);
+        track.dataset.rdEnabled = enabled ? "1" : "0";
+        track.dataset.rdHasSubs = hasSubs ? "1" : "0";
+
+        const applyMode = () => {
+            const tracks = video.textTracks;
+            if (!tracks) {
+                return;
+            }
+            const wantEnabled = track.dataset.rdEnabled === "1";
+            const wantSubs = track.dataset.rdHasSubs === "1";
+            for (let i = 0; i < tracks.length; i += 1) {
+                tracks[i].mode = "disabled";
+            }
+            if (!wantEnabled || !wantSubs) {
+                return;
+            }
+            if (track.track) {
+                track.track.mode = "showing";
+                return;
+            }
+            if (tracks.length > 0) {
+                tracks[0].mode = "showing";
+            }
+        };
+
+        applyMode();
+        if (!track.dataset.rdHooked) {
+            track.dataset.rdHooked = "1";
+            track.addEventListener("load", applyMode);
+            video.addEventListener("loadedmetadata", applyMode);
+        }
+        return "";
+    }
+    """,
+    Output("rd-subtitle-ack", "children"),
+    Input("rd-subtitle-store", "data"),
+    Input("rd-playback-store", "data"),
+)
+
+
 @callback(
     Output("rd-emit-store", "data"),
     Input("rd-playback-store", "data"),
@@ -520,6 +589,51 @@ def update_video_src(playback_store):
     if not src:
         return None, "No video loaded yet."
     return src, f"Loaded: {name}" if name else "Video ready."
+
+
+@callback(
+    Output("rd-video-subs", "src"),
+    Input("rd-playback-store", "data"),
+)
+def update_subtitle_src(playback_store):
+    if not playback_store:
+        return ""
+    return playback_store.get("subtitle_src") or ""
+
+
+@callback(
+    Output("rd-subtitle-toggle", "children"),
+    Output("rd-subtitle-toggle", "className"),
+    Output("rd-subtitle-toggle", "disabled"),
+    Input("rd-subtitle-store", "data"),
+    Input("rd-playback-store", "data"),
+)
+def update_subtitle_ui(subtitle_store, playback_store):
+    subtitle_store = subtitle_store or {}
+    enabled = bool(subtitle_store.get("enabled"))
+    subtitle_src = playback_store.get("subtitle_src") if playback_store else None
+    if not subtitle_src:
+        return "Subtitles: Unavailable", "ghost-btn subtitle-toggle-btn", True
+    label = "Subtitles: On" if enabled else "Enable Subtitles"
+    class_name = (
+        "ghost-btn subtitle-toggle-btn is-active"
+        if enabled
+        else "ghost-btn subtitle-toggle-btn"
+    )
+    return label, class_name, False
+
+
+@callback(
+    Output("rd-subtitle-store", "data", allow_duplicate=True),
+    Input("rd-subtitle-toggle", "n_clicks"),
+    State("rd-subtitle-store", "data"),
+    prevent_initial_call=True,
+)
+def toggle_subtitles(_n, subtitle_store):
+    subtitle_store = subtitle_store or {"enabled": False}
+    enabled = bool(subtitle_store.get("enabled"))
+    subtitle_store["enabled"] = not enabled
+    return subtitle_store
 
 
 @callback(

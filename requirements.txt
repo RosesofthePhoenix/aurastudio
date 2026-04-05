@@ -7,4 +7,8 @@ numpy>=1.21.0
 scipy>=1.7.0
 spotipy>=2.23.0
 pygame>=2.6.1
+twelvelabs
+openai==2.30.0
+reportlab==4.4.10
+pypdf==6.9.2
 
